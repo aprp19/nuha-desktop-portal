@@ -3,6 +3,7 @@ import { domMax, LazyMotion, MotionConfig } from "motion/react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import Notch from "./Notch";
 import "./styles.css";
 
 const queryClient = new QueryClient({
@@ -18,7 +19,7 @@ createRoot(document.getElementById("root")!).render(
       {/* "user": follows the Windows "Animation effects" setting. */}
       <MotionConfig reducedMotion="user">
         <LazyMotion features={domMax} strict>
-          <App />
+          {new URLSearchParams(location.search).get("view") === "notch" ? <Notch /> : <App />}
         </LazyMotion>
       </MotionConfig>
     </QueryClientProvider>

@@ -33,6 +33,23 @@
             "acrylic"
           ]
         }
+      },
+      {
+        "label": "notch",
+        "title": "Nuha Portal bar",
+        "url": "index.html?view=notch",
+        "width": 720,
+        "height": 180,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "decorations": false,
+        "skipTaskbar": true,
+        "transparent": true,
+        "shadow": false,
+        "visible": false,
+        "focus": false,
+        "alwaysOnTop": true
       }
     ],
     "security": {

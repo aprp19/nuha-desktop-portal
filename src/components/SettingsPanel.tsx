@@ -9,6 +9,7 @@ import type { Updater } from "../hooks/useUpdater";
 export interface Settings {
   alwaysOnTop: boolean;
   autoHide: boolean;
+  notch: boolean;
 }
 
 interface Props {
@@ -91,6 +92,7 @@ export default function SettingsPanel({ settings, updater, role, roles = [], onR
       <div className="group">
         <Toggle label="Always on top" checked={settings.alwaysOnTop} onChange={(alwaysOnTop) => onChange({ ...settings, alwaysOnTop })} />
         <Toggle label="Hide when clicking outside" checked={settings.autoHide} onChange={(autoHide) => onChange({ ...settings, autoHide })} />
+        <Toggle label="Show top bar" checked={settings.notch} onChange={(notch) => onChange({ ...settings, notch })} />
         <Toggle label="Start with Windows" checked={autostart} onChange={(enabled) => void invoke("set_autostart", { enabled }).catch(onError)} />
       </div>
       <div className="group">

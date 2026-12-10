@@ -1,7 +1,11 @@
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, State, WindowEvent, Wry,
+    AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent, Wry,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
@@ -10,6 +14,49 @@ use tauri_plugin_window_state::StateFlags;
 struct AutostartItem(CheckMenuItem<Wry>);
 struct ShortcutOk(bool);
 struct UpdatesOn(bool);
+/// The launcher window is on screen (visible and not minimized).
+fn portal_showing(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
+}
+
+/// True while the notch is collapsed and click-through; a watcher then wakes it on hover.
+struct NotchAsleep(AtomicBool);
+
+const NOTCH_HOT_W: f64 = 170.0; // logical size of the area that wakes the collapsed notch
+const NOTCH_HOT_H: f64 = 16.0;
+
+/// A transparent window cannot receive hover while click-through, so the pointer is watched here.
+fn watch_notch(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(40));
+        if !app.state::<NotchAsleep>().0.load(Ordering::Relaxed) {
+            continue;
+        }
+        let Some(window) = app.get_webview_window("notch") else { continue };
+        // The notch steps aside while the launcher is open.
+        if !window.is_visible().unwrap_or(false) || portal_showing(&app) {
+            continue;
+        }
+        let (Ok(pos), Ok(size), Ok(cursor)) =
+            (window.outer_position(), window.outer_size(), app.cursor_position())
+        else {
+            continue;
+        };
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let (hot_w, hot_h) = (NOTCH_HOT_W * scale, NOTCH_HOT_H * scale);
+        let left = pos.x as f64 + (size.width as f64 - hot_w) / 2.0;
+        if cursor.x >= left
+            && cursor.x <= left + hot_w
+            && cursor.y >= pos.y as f64
+            && cursor.y <= pos.y as f64 + hot_h
+        {
+            app.state::<NotchAsleep>().0.store(false, Ordering::Relaxed);
+            let _ = window.set_ignore_cursor_events(false);
+            let _ = app.emit_to("notch", "notch-hover", ());
+        }
+    });
+}
 
 fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -58,6 +105,52 @@ fn shortcut_available(state: State<ShortcutOk>) -> bool {
     state.0
 }
 
+/// Shows, hides or resizes the top-centre "notch" bar. Sizes are logical pixels; the bar stays
+/// glued to the top edge, centred on the primary monitor.
+#[tauri::command]
+fn set_notch(app: AppHandle, visible: bool, width: f64, height: f64) -> Result<(), String> {
+    let window = app.get_webview_window("notch").ok_or("notch window missing")?;
+    if !visible {
+        return window.hide().map_err(|e| e.to_string());
+    }
+    let monitor = window
+        .primary_monitor()
+        .map_err(|e| e.to_string())?
+        .ok_or("no monitor")?;
+    let scale = monitor.scale_factor();
+    let (area, wide) = (monitor.position(), monitor.size().width as f64);
+    window
+        .set_size(tauri::LogicalSize::new(width, height))
+        .map_err(|e| e.to_string())?;
+    let x = area.x + ((wide - width * scale) / 2.0).round() as i32;
+    window
+        .set_position(PhysicalPosition::new(x, area.y))
+        .map_err(|e| e.to_string())?;
+    if !window.is_visible().unwrap_or(false) {
+        window.show().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Collapsed: let clicks pass through the transparent window. Open: capture them.
+#[tauri::command]
+fn set_notch_asleep(app: AppHandle, state: State<NotchAsleep>, asleep: bool) {
+    state.0.store(asleep, Ordering::Relaxed);
+    if let Some(window) = app.get_webview_window("notch") {
+        let _ = window.set_ignore_cursor_events(asleep);
+    }
+}
+
+#[tauri::command]
+fn portal_open(app: AppHandle) -> bool {
+    portal_showing(&app)
+}
+
+#[tauri::command]
+fn open_portal(app: AppHandle) {
+    show_main(&app);
+}
+
 #[tauri::command]
 fn updates_configured(state: State<UpdatesOn>) -> bool {
     state.0
@@ -74,6 +167,7 @@ pub fn run() {
         // Remember position and size, but never visibility: the app starts hidden.
         .plugin(
             tauri_plugin_window_state::Builder::new()
+                .with_denylist(&["notch"]) // the bar positions itself
                 .with_state_flags(StateFlags::POSITION | StateFlags::SIZE)
                 .build(),
         )
@@ -90,7 +184,11 @@ pub fn run() {
             get_autostart,
             set_autostart,
             shortcut_available,
-            updates_configured
+            updates_configured,
+            set_notch,
+            set_notch_asleep,
+            open_portal,
+            portal_open
         ])
         .setup(|app| {
             // Updates stay off until a signing key and server are in tauri.conf.json.
@@ -99,6 +197,8 @@ pub fn run() {
                 app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             }
             app.manage(UpdatesOn(updates));
+            app.manage(NotchAsleep(AtomicBool::new(false)));
+            watch_notch(app.handle().clone());
 
             // Another program may own the shortcut; the tray still works then.
             let toggle = Shortcut::new(Some(Modifiers::CONTROL), Code::Space);

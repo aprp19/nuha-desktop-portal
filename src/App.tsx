@@ -9,6 +9,7 @@ import { api, type Credentials, type Role, type Session } from "./api";
 import logo from "./assets/logo-mark.svg";
 import { Home } from "./components/Home";
 import { LoginForm } from "./components/LoginForm";
+import { Splash } from "./components/Splash";
 import { RolePicker } from "./components/RolePicker";
 import type { Settings } from "./components/SettingsPanel";
 import { useHubData } from "./hooks/useHubData";
@@ -22,6 +23,8 @@ import { leave, passThrough, rise, spring, stagger, windowVariants } from "./mot
 const NotificationsPanel = lazy(() => import("./components/NotificationsPanel"));
 const SettingsPanel = lazy(() => import("./components/SettingsPanel"));
 
+const SPLASH_MIN_MS = 1500;
+const SPLASH_MAX_MS = 6000;
 const SESSION_KEY = "session"; // dummy only: see README before storing a real token
 const win = getCurrentWindow();
 
@@ -36,6 +39,8 @@ export default function App() {
   const queryClient = useQueryClient();
   const [session, setSession] = useState(savedSession);
   const [pending, setPending] = useState<Session | null>(null); // signed in, role not chosen yet
+  const [splash, setSplash] = useState(false); // loading screen right after sign-in
+  const [splashMinDone, setSplashMinDone] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
   const [unread, setUnread] = useState(false);
   const [visible, setVisible] = useState(false);
@@ -44,12 +49,23 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(() => ({
     alwaysOnTop: true,
     autoHide: false,
+    notch: true,
     ...readJson<Partial<Settings>>("settings", {}),
   }));
   const searchRef = useRef<HTMLInputElement>(null);
   const hideTimer = useRef<number>(undefined);
   const updater = useUpdater();
   const { apps, notifications } = useHubData(session, () => setUnread(true));
+
+  // Leave the splash once it has played long enough and the first data has arrived (or failed).
+  useEffect(() => {
+    if (splash && splashMinDone && !apps.isPending) setSplash(false);
+  }, [splash, splashMinDone, apps.isPending]);
+  useEffect(() => {
+    if (!splash) return;
+    const cap = window.setTimeout(() => setSplash(false), SPLASH_MAX_MS); // never hang on a slow server
+    return () => window.clearTimeout(cap);
+  }, [splash]);
 
   const showError = (reason: unknown) => {
     console.error(reason);
@@ -82,14 +98,20 @@ export default function App() {
     }
   }
 
-  function start(next: Session) {
+  /** Enters the launcher. A fresh sign-in first shows the loading splash. */
+  function start(next: Session, welcome: boolean) {
     writeJson(SESSION_KEY, next);
     setPending(null);
     setSession(next);
+    if (welcome) {
+      setSplash(true);
+      setSplashMinDone(false);
+      window.setTimeout(() => setSplashMinDone(true), SPLASH_MIN_MS);
+    }
   }
 
-  function chooseRole(base: Session, role: Role) {
-    start({ ...base, role, user: { ...base.user, workspace: role.name } });
+  function chooseRole(base: Session, role: Role, welcome = false) {
+    start({ ...base, role, user: { ...base.user, workspace: role.name } }, welcome);
   }
 
   async function login(credentials: Credentials) {
@@ -97,7 +119,7 @@ export default function App() {
       const next = await api.login(credentials);
       setError("");
       if (next.roles.length > 1) setPending(next);
-      else start(next);
+      else start(next, true);
     } catch (reason) {
       showError(reason);
     }
@@ -105,6 +127,7 @@ export default function App() {
 
   // The token belongs to the old server, so just forget it (the panel stays open).
   function dropSession() {
+    setSplash(false);
     localStorage.removeItem(SESSION_KEY);
     setSession(null);
     setPending(null);
@@ -113,6 +136,7 @@ export default function App() {
   }
 
   function logout() {
+    setSplash(false);
     setPending(null);
     if (session) void api.logout(session);
     localStorage.removeItem(SESSION_KEY);
@@ -226,8 +250,10 @@ export default function App() {
 
       <div className="screen">
         <AnimatePresence mode="wait">
-          <m.div key={session ? "home" : pending ? "role" : "login"} className="view" variants={passThrough} exit={leave}>
-            {session ? (
+          <m.div key={session ? (splash ? "splash" : "home") : pending ? "role" : "login"} className="view" variants={passThrough} exit={leave}>
+            {session && splash ? (
+              <Splash />
+            ) : session ? (
               <Home
                 key={session.user.email}
                 user={session.user}
@@ -241,7 +267,7 @@ export default function App() {
             ) : pending ? (
               <RolePicker
                 roles={pending.roles}
-                onPick={(role) => chooseRole(pending, role)}
+                onPick={(role) => chooseRole(pending, role, true)}
                 onCancel={() => {
                   void api.logout(pending);
                   setPending(null);

@@ -160,3 +160,39 @@ input[role="switch"]:checked:active::after { transform: translateX(17px); }
 .login-form button.primary { height: 38px; margin-top: 6px; border-radius: 8px; }
 #login-view > div { width: 100%; display: flex; justify-content: center; }
 .view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* Top bar ("notch"): a fixed transparent window; only the black shape inside it animates. */
+.notch-stage { width: 100%; height: 100%; display: flex; justify-content: center; align-items: flex-start; overflow: hidden; }
+.notch { position: relative; flex: none; overflow: hidden; background: #000; border-radius: 0 0 10px 10px; box-shadow: inset 0 -1px 0 rgb(255 255 255 / 0.08); will-change: width, height; }
+.notch-handle { position: absolute; left: 50%; bottom: 3px; width: 36px; height: 3px; margin-left: -18px; border-radius: 2px; background: rgb(255 255 255 / 0.35); }
+.notch-content { position: absolute; top: 0; left: 50%; translate: -50% 0; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 8px; }
+.notch-search { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 17px; background: rgb(255 255 255 / 0.07); color: var(--muted); }
+.notch-search:focus-within { color: var(--accent); border-color: var(--accent); }
+.notch-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: #fff; font: inherit; }
+.notch-search input::placeholder { color: var(--muted); }
+.notch-row { display: flex; align-items: center; gap: 4px; min-height: 0; }
+.notch-apps { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.notch-empty { align-self: center; padding: 0 10px; color: var(--muted); }
+.notch-app { flex: none; width: 64px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px 4px; border: 0; background: transparent; box-shadow: none; border-radius: 10px; }
+.notch-app:hover { background: var(--hover); }
+.notch-app small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: var(--muted); }
+.notch-app .tile { position: relative; margin: 0; width: 36px; height: 36px; }
+.notch-app .tile.portal { background: var(--accent); color: var(--on-accent); }
+.notch-app .tile .dot { position: absolute; right: -2px; bottom: -2px; margin: 0; width: 8px; height: 8px; border: 2px solid #000; box-sizing: content-box; }
+.notch-divider { align-self: stretch; width: 1px; margin: 6px 6px; background: rgb(255 255 255 / 0.14); }
+
+#splash { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
+.splash-mark { position: relative; display: grid; place-items: center; width: 140px; height: 140px; }
+.splash-mark img { position: relative; width: 84px; height: auto; animation: splash-breathe 2s ease-in-out infinite; }
+.splash-glow { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle, rgb(170 224 83 / 0.55), rgb(170 224 83 / 0) 68%); filter: blur(10px); animation: splash-glow 2s ease-in-out infinite; }
+@keyframes splash-breathe {
+  0%, 100% { transform: scale(0.96); filter: drop-shadow(0 0 6px rgb(170 224 83 / 0.35)); }
+  50% { transform: scale(1.05); filter: drop-shadow(0 0 22px rgb(170 224 83 / 0.9)); }
+}
+@keyframes splash-glow {
+  0%, 100% { opacity: 0.45; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-mark img, .splash-glow { animation: none; }
+}
