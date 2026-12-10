@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { LayoutGrid, Search } from "lucide-react";
+import { Bell, LayoutGrid, Search, X } from "lucide-react";
 import * as m from "motion/react-m";
 import { useEffect, useRef, useState } from "react";
-import { api, type PortalApp, type Session } from "./api";
+import { api, type PortalApp, type PortalNotification, type Session } from "./api";
 import { AppIcon } from "./components/AppIcon";
 import { readJson } from "./lib";
 
@@ -14,6 +14,8 @@ import { readJson } from "./lib";
 const WINDOW = { width: 720, height: 180 };
 const PILL = { width: 150, height: 12 };
 const BAR_HEIGHT = 142;
+const BANNER = { width: 460, height: 84 };
+const BANNER_MS = 7000; // how long a notification stays up unless the pointer is on it
 const ITEM_WIDTH = 68;
 const LEAVE_DELAY_MS = 350;
 const SETTLE_MS = 320; // wait for the closing animation before the window turns click-through
@@ -36,6 +38,12 @@ export default function Notch() {
   const search = useRef<HTMLInputElement>(null);
   const pointerInside = useRef(false);
   const [portalOpen, setPortalOpen] = useState(false); // the main launcher window is on screen
+  const [queue, setQueue] = useState<PortalNotification[]>([]); // new notifications; the first is on show
+  const [unread, setUnread] = useState(0);
+  const [bannerHover, setBannerHover] = useState(false);
+  const lastBanner = useRef<PortalNotification | null>(null); // keeps the text while the banner animates out
+  const portalOpenRef = useRef(false);
+  portalOpenRef.current = portalOpen;
 
   // The main window owns sign-in and settings; follow its changes.
   useEffect(() => {
@@ -81,6 +89,66 @@ export default function Notch() {
   useEffect(() => {
     if (portalOpen) collapse();
   }, [portalOpen]);
+
+  const banner = portalOpen ? null : (queue[0] ?? null);
+  if (banner) lastBanner.current = banner;
+  const bannerItem = banner ?? lastBanner.current;
+
+  // The main window reports new notifications and the unread count.
+  useEffect(() => {
+    const stops = [
+      listen<PortalNotification[]>("notch-notify", (event) => {
+        if (portalOpenRef.current) return;
+        setQueue((current) => [...event.payload, ...current.filter((n) => !event.payload.some((p) => p.id === n.id))]);
+      }),
+      listen<number>("unread-count", (event) => setUnread(event.payload)),
+    ];
+    void emit("notch-ready");
+    return () => stops.forEach((stop) => void stop.then((off) => off()));
+  }, []);
+  useEffect(() => {
+    if (portalOpen) setQueue([]);
+  }, [portalOpen]);
+
+  // A banner needs clicks, so wake the window; it goes click-through again once everything is gone.
+  useEffect(() => {
+    if (banner) {
+      window.clearTimeout(settle.current);
+      void invoke("set_notch_asleep", { asleep: false });
+    } else if (!open) {
+      const wait = window.setTimeout(() => void invoke("set_notch_asleep", { asleep: true }), SETTLE_MS);
+      return () => window.clearTimeout(wait);
+    }
+  }, [banner?.id, open]);
+
+  // Auto-dismiss, paused while the pointer is on the banner.
+  useEffect(() => {
+    if (!banner || bannerHover) return;
+    const wait = window.setTimeout(dismiss, BANNER_MS);
+    return () => window.clearTimeout(wait);
+  }, [banner?.id, bannerHover]);
+
+  function dismiss() {
+    setBannerHover(false);
+    setQueue((current) => current.slice(1));
+  }
+
+  async function openItem(item: PortalNotification) {
+    setQueue((current) => current.filter((n) => n.id !== item.id));
+    setBannerHover(false);
+    if (session) {
+      api
+        .markRead(session, item.id)
+        .then(() => emit("notifications-changed"))
+        .catch(console.error);
+    }
+    if (item.url) {
+      await openUrl(item.url).catch(console.error);
+    } else {
+      await invoke("open_portal"); // no link: show the notifications list in the launcher
+      await emit("open-notifications");
+    }
+  }
 
   function expand() {
     if (portalOpen) return;
@@ -132,29 +200,32 @@ export default function Notch() {
         initial={false}
         animate={{
           y: portalOpen ? -(PILL.height + 6) : 0,
-          width: open ? barWidth : PILL.width,
-          height: open ? BAR_HEIGHT : PILL.height,
-          borderBottomLeftRadius: open ? 22 : 10,
-          borderBottomRightRadius: open ? 22 : 10,
+          width: banner ? BANNER.width : open ? barWidth : PILL.width,
+          height: banner ? BANNER.height : open ? BAR_HEIGHT : PILL.height,
+          borderBottomLeftRadius: open || banner ? 22 : 10,
+          borderBottomRightRadius: open || banner ? 22 : 10,
         }}
         // Coming back waits for the launcher to finish its closing animation; hover growth never waits.
         transition={{ ...shape, y: { ...shape, delay: portalOpen ? 0 : 0.2 } }}
         onMouseEnter={() => {
           pointerInside.current = true;
-          expand();
+          if (banner) setBannerHover(true);
+          else expand();
         }}
         onMouseLeave={() => {
           pointerInside.current = false;
+          setBannerHover(false);
           scheduleCollapse();
         }}
       >
-        <m.div className="notch-handle" initial={false} animate={{ opacity: open ? 0 : 1 }} transition={{ duration: 0.12 }} />
+        <m.div className="notch-handle" initial={false} animate={{ opacity: open || banner ? 0 : 1 }} transition={{ duration: 0.12 }} />
+        {unread > 0 && !open && !banner && <span className="notch-unread" title={`${unread} unread`} />}
         <m.div
           className="notch-content"
-          style={{ width: barWidth, pointerEvents: open ? "auto" : "none" }}
+          style={{ width: barWidth, pointerEvents: open && !banner ? "auto" : "none" }}
           initial={false}
-          animate={{ opacity: open ? 1 : 0, y: open ? 0 : -8 }}
-          transition={{ duration: 0.18, delay: open ? 0.07 : 0 }}
+          animate={{ opacity: open && !banner ? 1 : 0, y: open && !banner ? 0 : -8 }}
+          transition={{ duration: 0.18, delay: open && !banner ? 0.07 : 0 }}
         >
           <label className="notch-search">
             <Search />
@@ -193,6 +264,32 @@ export default function Notch() {
               <small>Portal</small>
             </button>
           </div>
+        </m.div>
+        <m.div
+          className="notch-banner"
+          style={{ width: BANNER.width, pointerEvents: banner ? "auto" : "none" }}
+          initial={false}
+          animate={{ opacity: banner ? 1 : 0, y: banner ? 0 : -8 }}
+          transition={{ duration: 0.18, delay: banner ? 0.07 : 0 }}
+        >
+          {bannerItem && (
+            <>
+              <span className="tile portal">
+                <Bell />
+              </span>
+              <button className="notch-text" onClick={() => void openItem(bannerItem)}>
+                <strong>{bannerItem.title}</strong>
+                <span>{bannerItem.body}</span>
+              </button>
+              {queue.length > 1 && <small className="notch-more">+{queue.length - 1}</small>}
+              <button className="primary notch-go" onClick={() => void openItem(bannerItem)}>
+                {bannerItem.url ? "Open" : "View"}
+              </button>
+              <button className="ghost" title="Dismiss" aria-label="Dismiss" onClick={dismiss}>
+                <X />
+              </button>
+            </>
+          )}
         </m.div>
       </m.div>
     </div>

@@ -47,7 +47,7 @@ export interface PortalNotification {
   body: string;
   createdAt: string; // ISO 8601
   read: boolean;
-  url?: string; // absolute http(s) link, already resolved against the CRM website address
+  url?: string; // absolute http(s) link; relative paths are resolved against the server address
 }
 
 export interface PortalApi {

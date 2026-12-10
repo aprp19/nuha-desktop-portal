@@ -61,7 +61,7 @@ header { display: flex; align-items: center; gap: 2px; height: 48px; flex: none;
 .title { flex: 1; font-weight: 600; margin-left: 6px; }
 #badge { position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: #ff99a4; }
 
-#error { margin: 0 14px; padding: 8px 12px; border-radius: 6px; background: rgb(255 99 115 / 0.16); }
+#failure { margin: 0 14px; padding: 8px 12px; border-radius: 6px; background: rgb(255 99 115 / 0.16); }
 #login-view { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0 20px 14px; text-align: center; }
 #login-view h1 { font-size: 20px; }
 #login-view .brand { margin-top: 14px; opacity: 0.7; font-size: 11px; letter-spacing: 0.04em; }
@@ -75,7 +75,8 @@ main > div, .search { margin: 0 14px; }
 .search input::placeholder { color: var(--muted); }
 kbd { font: 10px "Segoe UI", sans-serif; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; }
 
-main > .scroll { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.25) transparent; flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 0 14px 2px; }
+main > .scroll { flex: 1; min-height: 0; margin: 0; }
+main > .scroll .scroll-pad { padding: 0 14px 2px; }
 #apps { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .card { position: relative; display: grid; min-width: 0; }
 .card .launch { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; min-width: 0; padding: 12px; border-radius: 8px; }
@@ -97,7 +98,8 @@ footer div { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 #avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, rgb(96 205 255 / 0.4), rgb(167 139 250 / 0.4)); font-weight: 600; }
 
 .panel-layer { position: absolute; inset: 48px 0 0; }
-aside { height: 100%; overflow-y: auto; padding: 6px 14px 14px; }
+aside { height: 100%; overflow: hidden; }
+aside .scroll-pad { padding: 6px 14px 14px; }
 .panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .panel-head h2 { margin: 0; font-size: 18px; }
 .group { margin-bottom: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); box-shadow: var(--shine); }
@@ -130,7 +132,7 @@ li { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; p
 .screen { transition: opacity 0.2s ease, transform 0.35s var(--ease), visibility 0s; }
 .panel-open .screen { opacity: 0; transform: scale(0.96); visibility: hidden; transition: opacity 0.15s ease, transform 0.35s var(--ease), visibility 0s 0.15s; }
 aside li, aside .group { animation: rise 0.4s var(--ease) 0.05s backwards; }
-#error { animation: rise 0.3s var(--ease); }
+#error, #failure { animation: rise 0.3s var(--ease); }
 input[role="switch"], input[role="switch"]::after { transition: background 0.2s ease, border-color 0.2s ease, transform 0.35s var(--ease), width 0.2s var(--ease); }
 input[role="switch"]:active::after { width: 15px; }
 input[role="switch"]:checked:active::after { transform: translateX(17px); }
@@ -223,9 +225,44 @@ input[role="switch"]:checked:active::after { transform: translateX(17px); }
 .card:hover .creds, .card:focus-within .creds { opacity: 1; }
 .card .creds button { width: 26px; height: 26px; color: var(--muted); }
 .card .creds button:hover { color: var(--accent); }
-#notice { margin: 0 14px; padding: 8px 12px; border-radius: 6px; background: rgb(170 224 83 / 0.16); animation: rise 0.3s var(--ease); }
+
 .unread-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 li.read { opacity: 0.6; }
 li strong small { margin-left: 8px; font-weight: 400; }
 li .actions { display: flex; gap: 6px; }
 .panel-head h2 { flex: 1; }
+
+.notch-unread { position: absolute; left: calc(50% + 28px); bottom: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.notch-banner { position: absolute; top: 0; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 10px; padding: 14px 14px 10px 16px; }
+.notch-banner .tile { margin: 0; flex: none; }
+.notch-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 4px 6px; border: 0; background: transparent; box-shadow: none; text-align: left; border-radius: 8px; }
+.notch-text:hover { background: rgb(255 255 255 / 0.08); }
+.notch-text strong, .notch-text span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notch-text span { font-size: 11.5px; color: var(--muted); }
+.notch-more { flex: none; color: var(--muted); }
+.notch-go { flex: none; margin: 0; padding: 6px 16px; border-radius: 16px; }
+
+/* Floating messages: a snackbar at the bottom, above the panels, so it never covers a heading. */
+#error, #notice { position: absolute; z-index: 30; bottom: 14px; left: 14px; right: 14px; display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 10px; backdrop-filter: blur(14px); box-shadow: 0 10px 28px rgb(0 0 0 / 0.4); animation: rise 0.3s var(--ease); }
+#error { background: rgb(70 22 30 / 0.94); border: 1px solid rgb(255 99 115 / 0.55); }
+#notice { background: rgb(28 52 24 / 0.94); border: 1px solid rgb(170 224 83 / 0.5); }
+#error span { flex: 1; min-width: 0; }
+#error button { flex: none; width: 24px; height: 24px; }
+li .actions .clear { margin-left: auto; width: 26px; height: 26px; color: var(--muted); }
+li .actions .clear:hover { color: #ff99a4; }
+.connection { display: inline-flex; align-items: center; margin-right: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.connection .dot { margin: 0 6px 0 0; }
+
+/* shadcn-style scroll area (Radix). */
+.scroll-root { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.scroll-viewport { width: 100%; height: 100%; border-radius: inherit; }
+.scroll-viewport > div { display: block !important; } /* Radix wraps content in a table; that breaks text truncation */
+.scroll-bar { display: flex; touch-action: none; user-select: none; width: 12px; padding: 3px; transition: background 0.15s ease; }
+.scroll-bar[data-state="visible"] { animation: scroll-in 0.15s ease; }
+.scroll-bar[data-state="hidden"] { animation: scroll-out 0.3s ease forwards; }
+.scroll-thumb { position: relative; flex: 1; border-radius: 6px; background: rgb(255 255 255 / 0.26); transition: background 0.15s ease; }
+.scroll-thumb::before { content: ""; position: absolute; inset: -6px -4px; } /* a bigger grab area than the thin thumb */
+.scroll-bar:hover { background: rgb(255 255 255 / 0.05); }
+.scroll-bar:hover .scroll-thumb, .scroll-thumb[data-state="visible"]:active { background: rgb(170 224 83 / 0.7); }
+@keyframes scroll-in { from { opacity: 0; } }
+@keyframes scroll-out { to { opacity: 0; } }

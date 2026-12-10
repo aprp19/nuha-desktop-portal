@@ -6,6 +6,7 @@ import { useState, type Ref } from "react";
 import type { CredentialField, PortalApp, User } from "../api";
 import { rise, spring, stagger } from "../motion";
 import { AppIcon } from "./AppIcon";
+import { ScrollArea } from "./ScrollArea";
 
 type Scope = "all" | "global" | "personal";
 const SCOPES: { id: Scope; label: string }[] = [
@@ -17,7 +18,6 @@ const SCOPES: { id: Scope; label: string }[] = [
 interface Props {
   user: User;
   apps: UseQueryResult<PortalApp[]>;
-  apiOnline: boolean | null; // null while connecting
   syncedAt: number;
   searchRef: Ref<HTMLInputElement>;
   onOpen: (url: string) => void;
@@ -26,7 +26,7 @@ interface Props {
   onLogout: () => void;
 }
 
-export function Home({ user, apps, apiOnline, syncedAt, searchRef, onOpen, onTogglePin, onCopy, onLogout }: Props) {
+export function Home({ user, apps, syncedAt, searchRef, onOpen, onTogglePin, onCopy, onLogout }: Props) {
   const [scope, setScope] = useState<Scope>("all");
   const [query, setQuery] = useState("");
 
@@ -68,6 +68,8 @@ export function Home({ user, apps, apiOnline, syncedAt, searchRef, onOpen, onTog
       </m.div>
 
       <m.div className="scroll" variants={rise}>
+        <ScrollArea>
+        <div className="scroll-pad">
         <h2>My Applications</h2>
         <m.div id="apps" variants={stagger(0.035)}>
           <AnimatePresence mode="popLayout">
@@ -119,13 +121,11 @@ export function Home({ user, apps, apiOnline, syncedAt, searchRef, onOpen, onTog
         {all.length > 0 && matches.length === 0 && (
           <p className="muted">No applications here yet.</p>
         )}
+        </div>
+        </ScrollArea>
       </m.div>
 
       <m.div className="status" variants={rise}>
-        <span>
-          <i className={`dot ${apiOnline === null ? "maintenance" : apiOnline ? "online" : "offline"}`} />
-          {apiOnline === null ? "Connecting" : apiOnline ? "Hub API connected" : "Hub API offline"}
-        </span>
         {apps.data && <span>{all.length} apps</span>}
         {syncedAt > 0 && (
           <span>Synced {new Date(syncedAt).toLocaleTimeString([], { timeStyle: "short" })}</span>

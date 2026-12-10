@@ -3,8 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTauriEvent } from "../hooks/useTauriEvent";
-import { DEFAULT_GATEWAY_URL, getCrmWebUrl, getGatewayUrl, pingGateway, setCrmWebUrl, setGatewayUrl, type Role } from "../api";
+import { DEFAULT_GATEWAY_URL, getGatewayUrl, pingGateway, setGatewayUrl, type Role } from "../api";
 import type { Updater } from "../hooks/useUpdater";
+import { ScrollArea } from "./ScrollArea";
 
 export interface Settings {
   alwaysOnTop: boolean;
@@ -40,18 +41,6 @@ export default function SettingsPanel({ settings, updater, role, roles = [], onR
   const [server, setServer] = useState(getGatewayUrl);
   const [serverNote, setServerNote] = useState("");
   const [checking, setChecking] = useState(false);
-  const [web, setWeb] = useState(getCrmWebUrl);
-  const [webNote, setWebNote] = useState("");
-
-  function saveWeb() {
-    try {
-      setWeb(setCrmWebUrl(web));
-      setWebNote("Saved.");
-    } catch (reason) {
-      setWebNote(reason instanceof Error ? reason.message : "Invalid address.");
-    }
-  }
-
   async function saveServer(value: string) {
     setChecking(true);
     setServerNote("");
@@ -82,6 +71,8 @@ export default function SettingsPanel({ settings, updater, role, roles = [], onR
 
   return (
     <aside>
+      <ScrollArea>
+      <div className="scroll-pad">
       <div className="panel-head">
         <h2>Settings</h2>
         <button className="ghost" aria-label="Close" onClick={onClose}>
@@ -127,26 +118,6 @@ export default function SettingsPanel({ settings, updater, role, roles = [], onR
         </form>
       </div>
       {serverNote && <p className="muted">{serverNote} Changing the server signs you out.</p>}
-      <div className="group">
-        <form
-          className="option server"
-          onSubmit={(e) => {
-            e.preventDefault();
-            saveWeb();
-          }}
-        >
-          <span>CRM website</span>
-          <input
-            type="text"
-            value={web}
-            spellCheck={false}
-            placeholder="https://crm.example.com"
-            onChange={(e) => setWeb(e.target.value)}
-          />
-          <button type="submit">Save</button>
-        </form>
-      </div>
-      <p className="muted">{webNote || "Used to open links from notifications."}</p>
       <p className="muted">
         {shortcutOk
           ? "Press Ctrl + Space anywhere to show or hide Nuha Portal."
@@ -163,6 +134,8 @@ export default function SettingsPanel({ settings, updater, role, roles = [], onR
         </div>
       </div>
       <p className="muted">{updater.message}</p>
+      </div>
+      </ScrollArea>
     </aside>
   );
 }

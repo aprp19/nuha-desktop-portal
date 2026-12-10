@@ -1,12 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { api, type Session } from "../api";
-import { toast } from "../lib";
+import { api, type PortalNotification, type Session } from "../api";
 
 const SYNC_MS = 60_000; // also syncs whenever the launcher is opened
 
 /** Apps and notifications for the signed-in user, kept fresh in the background. */
-export function useHubData(session: Session | null) {
+export function useHubData(session: Session | null, onFresh: (items: PortalNotification[]) => void) {
   const options = {
     enabled: session !== null,
     refetchInterval: SYNC_MS,
@@ -20,7 +19,7 @@ export function useHubData(session: Session | null) {
     queryFn: () => api.getNotifications(session!),
   });
 
-  // Toast only what arrives after the first load for this user.
+  // Report only what arrives after the first load for this user.
   const seen = useRef<{ user?: string; ids: Set<string> } | null>(null);
   useEffect(() => {
     const items = notifications.data;
@@ -30,9 +29,9 @@ export function useHubData(session: Session | null) {
     }
     const previous = seen.current?.user === user ? seen.current : null;
     seen.current = { user, ids: new Set(items.map((item) => item.id)) };
-    const fresh = previous ? items.filter((item) => !previous.ids.has(item.id)) : [];
+    const fresh = previous ? items.filter((item) => !previous.ids.has(item.id) && !item.read) : [];
     if (fresh.length === 0) return;
-    fresh.forEach((item) => toast(item.title, item.body).catch(console.error));
+    onFresh(fresh);
   }, [notifications.data, user]);
 
   return { apps, notifications };

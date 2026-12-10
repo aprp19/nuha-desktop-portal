@@ -1,5 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { emit } from "@tauri-apps/api/event";
+import { invoke } from "@tauri-apps/api/core";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Bell, Minus, Settings as SettingsIcon, X } from "lucide-react";
@@ -18,13 +20,14 @@ import { useNotificationStream } from "./hooks/useNotificationStream";
 import { useSessionRefresh } from "./hooks/useSessionRefresh";
 import { useTauriEvent } from "./hooks/useTauriEvent";
 import { useUpdater } from "./hooks/useUpdater";
-import { readJson, SESSION_KEY, writeJson } from "./lib";
+import { readJson, SESSION_KEY, toast, writeJson } from "./lib";
 import { leave, passThrough, rise, spring, stagger, windowVariants } from "./motion";
 
 // Secondary screens load the first time they are opened.
 const NotificationsPanel = lazy(() => import("./components/NotificationsPanel"));
 const SettingsPanel = lazy(() => import("./components/SettingsPanel"));
 
+const ERROR_MS = 7000; // how long an error stays before it dismisses itself
 const SPLASH_MIN_MS = 1500;
 const SPLASH_MAX_MS = 6000;
 const CLIPBOARD_CLEAR_MS = 30_000; // how long a copied credential stays on the clipboard
@@ -58,15 +61,53 @@ export default function App() {
   const searchRef = useRef<HTMLInputElement>(null);
   const hideTimer = useRef<number>(undefined);
   const updater = useUpdater();
-  const { apps, notifications } = useHubData(session);
-  const unread = (notifications.data ?? []).filter((n) => !n.read).length;
+  const { apps, notifications } = useHubData(session, announce);
   const notificationsKey = ["notifications", session?.user.email];
+
+  // The server only offers "mark as read", so clearing is remembered here and applied as a filter.
+  const clearedKey = `cleared:${session?.user.email}`;
+  const [cleared, setCleared] = useState<Set<string>>(() => new Set(readJson<string[]>(clearedKey, [])));
+  const inbox = (notifications.data ?? []).filter((n) => !cleared.has(n.id));
+  const unread = inbox.filter((n) => !n.read).length;
+
+  // Forget cleared ids the server no longer returns (it keeps 30 days), so the list stays small.
+  useEffect(() => {
+    if (!notifications.data) return;
+    const live = new Set(notifications.data.map((n) => n.id));
+    const kept = [...cleared].filter((id) => live.has(id));
+    if (kept.length === cleared.size) return;
+    writeJson(clearedKey, kept);
+    setCleared(new Set(kept));
+  }, [notifications.data]);
+
+  function clearNotifications(ids: string[] | "all") {
+    const target = ids === "all" ? inbox.map((n) => n.id) : ids;
+    if (target.length === 0) return;
+    const next = new Set([...cleared, ...target]);
+    writeJson(clearedKey, [...next]);
+    setCleared(next);
+    // Cleared items should not stay unread on the server either.
+    void markRead(target.filter((id) => inbox.find((n) => n.id === id && !n.read)));
+  }
 
   // New notifications arrive over the WebSocket; the one-minute poll is the fallback.
   useNotificationStream(session, () => void queryClient.invalidateQueries({ queryKey: notificationsKey }));
 
+  /** New notifications show in the top bar when it is up, otherwise as Windows toasts. */
+  async function announce(fresh: PortalNotification[]) {
+    const portalShowing = await invoke<boolean>("portal_open").catch(() => true);
+    if (settings.notch && !portalShowing) void emit("notch-notify", fresh);
+    else fresh.forEach((item) => toast(item.title, item.body).catch(console.error));
+  }
+
+  // The top bar is a separate window; keep it in step.
+  useEffect(() => void emit("unread-count", unread), [unread]);
+  useTauriEvent("notch-ready", () => void emit("unread-count", unread));
+  useTauriEvent("notifications-changed", () => void queryClient.invalidateQueries({ queryKey: notificationsKey }));
+  useTauriEvent("open-notifications", () => setPanel("notifications"));
+
   async function markRead(ids: string[] | "all") {
-    if (!session) return;
+    if (!session || ids.length === 0) return;
     const apply = (read: (id: string) => boolean) =>
       queryClient.setQueryData<PortalNotification[]>(notificationsKey, (list) =>
         list?.map((n) => (read(n.id) ? { ...n, read: true } : n)),
@@ -95,6 +136,12 @@ export default function App() {
     console.error(reason);
     setError(reason instanceof Error ? reason.message : String(reason));
   };
+
+  useEffect(() => {
+    if (!error) return;
+    const wait = window.setTimeout(() => setError(""), ERROR_MS);
+    return () => window.clearTimeout(wait);
+  }, [error]);
 
   const flash = (text: string) => {
     window.clearTimeout(noticeTimer.current);
@@ -184,9 +231,11 @@ export default function App() {
     }
   }
 
-  // The token belongs to the old server, so just forget it (the panel stays open).
+  // The token belongs to the old server: forget it and go back to the sign-in page.
   function dropSession() {
     setSplash(false);
+    setPanel(null);
+    flash("Server saved. Please sign in again.");
     localStorage.removeItem(SESSION_KEY);
     setSession(null);
     setPending(null);
@@ -270,7 +319,6 @@ export default function App() {
   }, [panel]);
 
   const failure = apps.error ?? notifications.error;
-  const message = error || (failure ? String(failure.message) : "");
   const apiOnline = failure ? false : apps.data && notifications.data ? true : null;
 
   return (
@@ -284,6 +332,12 @@ export default function App() {
       <header data-tauri-drag-region>
         <img className="logo" src={logo} alt="" data-tauri-drag-region draggable={false} />
         <span className="title" data-tauri-drag-region>Nuha Portal</span>
+        {session && (
+          <span className="connection" title={apiOnline === null ? "Connecting to the server" : apiOnline ? "Connected to the server" : "Cannot reach the server"}>
+            <i className={`dot ${apiOnline === null ? "maintenance" : apiOnline ? "online" : "offline"}`} />
+            {apiOnline === null ? "Connecting" : apiOnline ? "Connected" : "Offline"}
+          </span>
+        )}
         {session && (
           <button
             className="ghost"
@@ -310,8 +364,16 @@ export default function App() {
         </button>
       </header>
 
-      {message && <p id="error" role="alert">{message}</p>}
-      {notice && !message && <p id="notice" role="status">{notice}</p>}
+      {/* Messages float over whatever is open, so a panel can never hide or collide with them. */}
+      {error && (
+        <p id="error" role="alert">
+          <span>{error}</span>
+          <button className="ghost" aria-label="Dismiss" onClick={() => setError("")}>
+            <X />
+          </button>
+        </p>
+      )}
+      {notice && !error && <p id="notice" role="status">{notice}</p>}
 
       <div className="screen">
         <AnimatePresence mode="wait">
@@ -319,11 +381,12 @@ export default function App() {
             {session && splash ? (
               <Splash />
             ) : session ? (
-              <Home
+              <>
+                {failure && <p id="failure" role="alert">{String(failure.message)}</p>}
+                <Home
                 key={session.user.email}
                 user={session.user}
                 apps={apps}
-                apiOnline={apiOnline}
                 syncedAt={Math.min(apps.dataUpdatedAt, notifications.dataUpdatedAt)}
                 searchRef={searchRef}
                 onOpen={open}
@@ -331,6 +394,7 @@ export default function App() {
                 onCopy={copyCredential}
                 onLogout={logout}
               />
+              </>
             ) : pending ? (
               <RolePicker
                 roles={pending.roles}
@@ -367,13 +431,15 @@ export default function App() {
             <Suspense>
               {panel === "notifications" ? (
                 <NotificationsPanel
-                  items={notifications.data ?? []}
+                  items={inbox}
                   onOpen={(item) => {
                     void markRead([item.id]);
                     if (item.url) void open(item.url);
                   }}
                   onMarkRead={(item) => void markRead([item.id])}
                   onMarkAll={() => void markRead("all")}
+                  onClear={(item) => clearNotifications([item.id])}
+                  onClearAll={() => clearNotifications("all")}
                   onClose={() => setPanel(null)}
                 />
               ) : (

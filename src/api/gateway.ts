@@ -21,26 +21,12 @@ export function setGatewayUrl(value: string) {
   return text;
 }
 
-const WEB_KEY = "crmWebUrl";
-const DEFAULT_CRM_WEB_URL = (import.meta.env.VITE_CRM_WEB_URL ?? "").replace(/\/+$/, "");
-
-/** The CRM website. Notification links are paths on it, such as "/service-request/<uid>". */
-export const getCrmWebUrl = () => localStorage.getItem(WEB_KEY) ?? DEFAULT_CRM_WEB_URL;
-
-/** Saves the CRM website address; empty clears it. Returns the cleaned value. */
-export function setCrmWebUrl(value: string) {
-  const text = value.trim().replace(/\/+$/, "");
-  if (text && !/^https?:\/\/[^\s/]+/i.test(text)) throw new Error("The address must start with http:// or https://");
-  localStorage.setItem(WEB_KEY, text);
-  return text;
-}
-
-/** Turns a notification link into something the launcher may open, or nothing if it can't. */
-function resolveLink(url?: string) {
-  if (!url) return undefined;
-  if (/^https?:\/\//i.test(url)) return url;
-  const base = getCrmWebUrl();
-  return base && url.startsWith("/") ? base + url : undefined;
+/** A notification link is an absolute URL or a path on the CRM website, which is the server itself. */
+function resolveLink(cta?: { url?: string; link?: string; href?: string } | null) {
+  const link = cta?.url ?? cta?.link ?? cta?.href;
+  if (!link) return {};
+  if (/^https?:\/\//i.test(link)) return { url: link };
+  return link.startsWith("/") ? { url: getGatewayUrl() + link } : {};
 }
 
 /** Checks that a gateway answers at the given address. */
@@ -138,7 +124,7 @@ interface NotificationItem {
   uid: string;
   title: string;
   body: string;
-  cta?: { url?: string } | null;
+  cta?: { url?: string; link?: string; href?: string } | null;
   created_at?: string;
 }
 
@@ -154,7 +140,7 @@ async function notificationPage(read: boolean, limit: number): Promise<PortalNot
     body: n.body,
     createdAt: n.created_at ?? "",
     read,
-    url: resolveLink(n.cta?.url),
+    ...resolveLink(n.cta),
   }));
 }
 
