@@ -10,12 +10,14 @@ export function useUpdater() {
   const [update, setUpdate] = useState<Update | null>(null);
   const [message, setMessage] = useState("Automatic updates are not set up yet.");
   const [busy, setBusy] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<Date | null>(null);
   const announced = useRef("");
 
   async function check() {
     // Loaded only when needed.
     const { check } = await import("@tauri-apps/plugin-updater");
     const found = await check();
+    setCheckedAt(new Date());
     setUpdate(found);
     setMessage(found ? `Version ${found.version} is available.` : "You are up to date.");
     if (found && announced.current !== found.version) {
@@ -31,10 +33,11 @@ export function useUpdater() {
         setMessage("Downloading the update...");
         await update.downloadAndInstall(); // Windows closes the app to install
       } else {
+        setMessage("Checking for updates...");
         await check();
       }
     } catch (error) {
-      setMessage(`Update failed: ${error}`);
+      setMessage(`Could not check for updates: ${error instanceof Error ? error.message : error}`);
     } finally {
       setBusy(false);
     }
@@ -56,7 +59,7 @@ export function useUpdater() {
     return () => window.clearInterval(timer);
   }, [configured]);
 
-  return { configured, update, message, busy, run };
+  return { configured, update, message, busy, checkedAt, run };
 }
 
 export type Updater = ReturnType<typeof useUpdater>;

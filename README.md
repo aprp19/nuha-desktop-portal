@@ -24,30 +24,26 @@ The window starts hidden: press Ctrl+Space or click the tray icon.
 | `src/motion.ts` | Animation speed and feel |
 | `src-tauri/src/lib.rs` | Tray menu, Ctrl+Space, autostart, window position |
 
-## Turning on automatic updates
+## Updates
 
-1. Create a signing key once. Keep the private key and password somewhere safe and
-   out of the project: without them, installed copies cannot be updated.
+Settings has a **Check for updates** button, and the app also checks every 6 hours. Updates are
+signed; the public key and the endpoint are in `src-tauri/tauri.conf.json` (`plugins.updater`).
 
-       npm run tauri signer generate -- -w $HOME/.tauri/nuha-desktop.key
+To publish a release:
 
-2. In `src-tauri/tauri.conf.json`, add `"createUpdaterArtifacts": true` under
-   `bundle`, and add:
+1. Raise `version` in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
+2. Commit, then push a tag: `git tag v0.1.1 && git push origin v0.1.1`.
+3. The `Release` workflow (`.github/workflows/release.yml`) builds the installer, signs it and
+   attaches it to a GitHub release together with `latest.json`, which the app reads.
 
-       "plugins": {
-         "updater": {
-           "pubkey": "<contents of nuha-desktop.key.pub>",
-           "endpoints": ["https://<your-server>/nuha-desktop/latest.json"]
-         }
-       }
+One-time setup in the repository's Settings > Secrets and variables > Actions:
 
-3. Before `npm run tauri build`, set `TAURI_SIGNING_PRIVATE_KEY` and
-   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
-4. For each release, raise `version` in `tauri.conf.json`, then upload the
-   installer and a `latest.json` containing its URL and the `.sig` file contents.
-   Format: https://v2.tauri.app/plugin/updater/
+- `TAURI_SIGNING_PRIVATE_KEY`: the contents of the private key file (kept outside this repo).
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password (empty if none).
 
-A beta channel would be a second endpoint used by a separate build.
+Without the private key nobody can publish updates the installed apps accept, so back it up.
+The updater downloads `latest.json` without logging in, so the repository's releases must be
+public, or the endpoint must point to a server you host.
 
 ## Questions for the backend team
 

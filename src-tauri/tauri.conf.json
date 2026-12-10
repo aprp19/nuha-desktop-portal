@@ -70,6 +70,18 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc1MTdDRkM3QjA2NTJBMDMKUldRREttV3d4ODhYZFREalN0OUlVRHdldTYrdDNmWnZwNGd5MFMrZDFYdjFZWUxheHIwL2MzREsK",
+      "endpoints": [
+        "https://github.com/aprp19/nuha-desktop-portal/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

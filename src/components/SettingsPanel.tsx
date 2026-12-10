@@ -128,12 +128,17 @@ export default function SettingsPanel({ settings, updater, role, roles = [], onR
           <span>Version {version}</span>
           {updater.configured && (
             <button disabled={updater.busy} onClick={updater.run}>
-              {updater.update ? "Install and restart" : "Check for updates"}
+              {updater.update
+                ? updater.busy ? "Installing..." : `Update to ${updater.update.version}`
+                : updater.busy ? "Checking..." : "Check for updates"}
             </button>
           )}
         </div>
       </div>
-      <p className="muted">{updater.message}</p>
+      <p className="muted">
+        {updater.message}
+        {updater.checkedAt && !updater.busy && ` Last checked ${updater.checkedAt.toLocaleTimeString([], { timeStyle: "short" })}.`}
+      </p>
       </div>
       </ScrollArea>
     </aside>
