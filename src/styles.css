@@ -30,7 +30,7 @@ svg { width: 16px; height: 16px; flex: none; stroke-width: 1.75; }
   background:
     radial-gradient(120% 60% at 0% 0%, rgb(170 224 83 / 0.13), transparent 70%),
     radial-gradient(100% 60% at 100% 100%, rgb(20 140 130 / 0.18), transparent 70%),
-    rgb(32 32 36 / 0.5);
+    rgb(24 30 30 / 0.36);
   opacity: 0;
 }
 
@@ -79,7 +79,7 @@ main > .scroll { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.25)
 #apps { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .card { position: relative; display: grid; min-width: 0; }
 .card .launch { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; min-width: 0; padding: 12px; border-radius: 8px; }
-.tile { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 6px; border-radius: 8px; background: linear-gradient(135deg, rgb(96 205 255 / 0.28), rgb(167 139 250 / 0.28)); box-shadow: var(--shine); }
+.tile { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 6px; border-radius: 9px; color: #e9f9c4; background: linear-gradient(135deg, rgb(170 224 83 / 0.42), rgb(20 150 135 / 0.32)); border: 1px solid rgb(170 224 83 / 0.38); box-shadow: var(--shine), 0 4px 14px rgb(170 224 83 / 0.16); }
 .tile svg { width: 18px; height: 18px; }
 .card .star { position: absolute; top: 6px; right: 6px; color: rgb(255 255 255 / 0.4); }
 .card .star[aria-pressed="true"] { color: #fce100; }
@@ -196,3 +196,21 @@ input[role="switch"]:checked:active::after { transform: translateX(17px); }
 @media (prefers-reduced-motion: reduce) {
   .splash-mark img, .splash-glow { animation: none; }
 }
+
+/* Glass cards: translucent so the blurred desktop and windows behind the launcher show through. */
+.card .launch {
+  background: linear-gradient(150deg, rgb(255 255 255 / 0.13), rgb(255 255 255 / 0.035) 60%, rgb(170 224 83 / 0.05));
+  border: 1px solid rgb(255 255 255 / 0.15);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 8px 22px rgb(0 0 0 / 0.16);
+  backdrop-filter: blur(12px) saturate(150%);
+}
+.card .launch:hover {
+  background: linear-gradient(150deg, rgb(255 255 255 / 0.18), rgb(255 255 255 / 0.06) 60%, rgb(170 224 83 / 0.12));
+  border-color: rgb(170 224 83 / 0.55);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 10px 26px rgb(0 0 0 / 0.2), 0 0 22px rgb(170 224 83 / 0.18);
+}
+.search { background: rgb(255 255 255 / 0.07); backdrop-filter: blur(12px) saturate(150%); }
+
+/* The notch keeps its original solid look: undo the glass tile styling inside it. */
+.notch-app .tile { color: inherit; background: linear-gradient(135deg, rgb(96 205 255 / 0.28), rgb(167 139 250 / 0.28)); border: 0; box-shadow: var(--shine); }
+.notch-app .tile.portal { background: var(--accent); color: var(--on-accent); }
