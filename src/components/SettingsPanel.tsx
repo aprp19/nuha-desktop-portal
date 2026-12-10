@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTauriEvent } from "../hooks/useTauriEvent";
-import { DEFAULT_GATEWAY_URL, getGatewayUrl, pingGateway, setGatewayUrl, type Role } from "../api";
+import { DEFAULT_GATEWAY_URL, getCrmWebUrl, getGatewayUrl, pingGateway, setCrmWebUrl, setGatewayUrl, type Role } from "../api";
 import type { Updater } from "../hooks/useUpdater";
 
 export interface Settings {
@@ -40,6 +40,17 @@ export default function SettingsPanel({ settings, updater, role, roles = [], onR
   const [server, setServer] = useState(getGatewayUrl);
   const [serverNote, setServerNote] = useState("");
   const [checking, setChecking] = useState(false);
+  const [web, setWeb] = useState(getCrmWebUrl);
+  const [webNote, setWebNote] = useState("");
+
+  function saveWeb() {
+    try {
+      setWeb(setCrmWebUrl(web));
+      setWebNote("Saved.");
+    } catch (reason) {
+      setWebNote(reason instanceof Error ? reason.message : "Invalid address.");
+    }
+  }
 
   async function saveServer(value: string) {
     setChecking(true);
@@ -116,6 +127,26 @@ export default function SettingsPanel({ settings, updater, role, roles = [], onR
         </form>
       </div>
       {serverNote && <p className="muted">{serverNote} Changing the server signs you out.</p>}
+      <div className="group">
+        <form
+          className="option server"
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveWeb();
+          }}
+        >
+          <span>CRM website</span>
+          <input
+            type="text"
+            value={web}
+            spellCheck={false}
+            placeholder="https://crm.example.com"
+            onChange={(e) => setWeb(e.target.value)}
+          />
+          <button type="submit">Save</button>
+        </form>
+      </div>
+      <p className="muted">{webNote || "Used to open links from notifications."}</p>
       <p className="muted">
         {shortcutOk
           ? "Press Ctrl + Space anywhere to show or hide Nuha Portal."

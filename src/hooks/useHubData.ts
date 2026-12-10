@@ -6,7 +6,7 @@ import { toast } from "../lib";
 const SYNC_MS = 60_000; // also syncs whenever the launcher is opened
 
 /** Apps and notifications for the signed-in user, kept fresh in the background. */
-export function useHubData(session: Session | null, onNewNotification: () => void) {
+export function useHubData(session: Session | null) {
   const options = {
     enabled: session !== null,
     refetchInterval: SYNC_MS,
@@ -32,7 +32,6 @@ export function useHubData(session: Session | null, onNewNotification: () => voi
     seen.current = { user, ids: new Set(items.map((item) => item.id)) };
     const fresh = previous ? items.filter((item) => !previous.ids.has(item.id)) : [];
     if (fresh.length === 0) return;
-    onNewNotification();
     fresh.forEach((item) => toast(item.title, item.body).catch(console.error));
   }, [notifications.data, user]);
 

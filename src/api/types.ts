@@ -25,29 +25,40 @@ export interface Credentials {
   turnstileToken?: string; // Cloudflare bot-check token, required by the gateway
 }
 
-export type AppStatus = "online" | "maintenance" | "offline";
-
 export interface PortalApp {
   id: string;
   name: string;
   description: string;
   url: string; // http(s) only, domain or IP address
-  icon: string; // a key from src/components/AppIcon.tsx
-  status: AppStatus;
+  icon: string; // a key from src/components/AppIcon.tsx; unknown keys get a generic icon
+  scope: "global" | "personal"; // global: shared division workspace; personal: the user's own
+  workspace: string; // name of the workspace that holds it
+  category: string;
+  type: "app" | "link"; // an app may carry saved credentials
+  hasCredentials: boolean;
+  pinned: boolean;
 }
+
+export type CredentialField = "username" | "password";
 
 export interface PortalNotification {
   id: string;
   title: string;
   body: string;
   createdAt: string; // ISO 8601
-  url?: string;
+  read: boolean;
+  url?: string; // absolute http(s) link, already resolved against the CRM website address
 }
 
 export interface PortalApi {
   login(credentials: Credentials): Promise<Session>; // rejects if the user has no CRM role
   refresh(session: Session): Promise<Session>; // rotates tokens; rejects with status 401 when the session is over
   logout(session: Session): Promise<void>;
-  getApps(session: Session): Promise<PortalApp[]>; // only apps this user may open
-  getNotifications(session: Session): Promise<PortalNotification[]>; // newest first
+  getApps(session: Session): Promise<PortalApp[]>; // only apps this user may open, pinned first
+  togglePin(session: Session, app: PortalApp): Promise<boolean>; // returns the new pinned state
+  revealCredential(session: Session, app: PortalApp, field: CredentialField): Promise<string>; // audited by the server
+  getNotifications(session: Session): Promise<PortalNotification[]>; // newest first, unread and recently read
+  markRead(session: Session, id: string): Promise<void>;
+  markAllRead(session: Session): Promise<void>;
+  notificationStreamUrl?(session: Session): string; // WebSocket that pings on new notifications
 }

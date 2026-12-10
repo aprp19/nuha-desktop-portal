@@ -1,11 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Bell, Minus, Settings as SettingsIcon, X } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { api, type Credentials, type Role, type Session } from "./api";
+import { allowSessionRefresh, api, type CredentialField, type Credentials, type PortalApp, type PortalNotification, type Role, type Session } from "./api";
 import logo from "./assets/logo-mark.svg";
 import { Home } from "./components/Home";
 import { LoginForm } from "./components/LoginForm";
@@ -13,10 +14,11 @@ import { Splash } from "./components/Splash";
 import { RolePicker } from "./components/RolePicker";
 import type { Settings } from "./components/SettingsPanel";
 import { useHubData } from "./hooks/useHubData";
+import { useNotificationStream } from "./hooks/useNotificationStream";
 import { useSessionRefresh } from "./hooks/useSessionRefresh";
 import { useTauriEvent } from "./hooks/useTauriEvent";
 import { useUpdater } from "./hooks/useUpdater";
-import { readJson, writeJson } from "./lib";
+import { readJson, SESSION_KEY, writeJson } from "./lib";
 import { leave, passThrough, rise, spring, stagger, windowVariants } from "./motion";
 
 // Secondary screens load the first time they are opened.
@@ -25,7 +27,7 @@ const SettingsPanel = lazy(() => import("./components/SettingsPanel"));
 
 const SPLASH_MIN_MS = 1500;
 const SPLASH_MAX_MS = 6000;
-const SESSION_KEY = "session"; // dummy only: see README before storing a real token
+const CLIPBOARD_CLEAR_MS = 30_000; // how long a copied credential stays on the clipboard
 const win = getCurrentWindow();
 
 type Panel = "notifications" | "settings" | null;
@@ -42,10 +44,11 @@ export default function App() {
   const [splash, setSplash] = useState(false); // loading screen right after sign-in
   const [splashMinDone, setSplashMinDone] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
-  const [unread, setUnread] = useState(false);
   const [visible, setVisible] = useState(false);
   const [shownTick, setShownTick] = useState(0);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const noticeTimer = useRef<number>(undefined);
   const [settings, setSettings] = useState<Settings>(() => ({
     alwaysOnTop: true,
     autoHide: false,
@@ -55,7 +58,28 @@ export default function App() {
   const searchRef = useRef<HTMLInputElement>(null);
   const hideTimer = useRef<number>(undefined);
   const updater = useUpdater();
-  const { apps, notifications } = useHubData(session, () => setUnread(true));
+  const { apps, notifications } = useHubData(session);
+  const unread = (notifications.data ?? []).filter((n) => !n.read).length;
+  const notificationsKey = ["notifications", session?.user.email];
+
+  // New notifications arrive over the WebSocket; the one-minute poll is the fallback.
+  useNotificationStream(session, () => void queryClient.invalidateQueries({ queryKey: notificationsKey }));
+
+  async function markRead(ids: string[] | "all") {
+    if (!session) return;
+    const apply = (read: (id: string) => boolean) =>
+      queryClient.setQueryData<PortalNotification[]>(notificationsKey, (list) =>
+        list?.map((n) => (read(n.id) ? { ...n, read: true } : n)),
+      );
+    apply((id) => ids === "all" || ids.includes(id));
+    try {
+      if (ids === "all") await api.markAllRead(session);
+      else await Promise.all(ids.map((id) => api.markRead(session, id)));
+    } catch (reason) {
+      showError(reason);
+      void queryClient.invalidateQueries({ queryKey: notificationsKey }); // restore the server's truth
+    }
+  }
 
   // Leave the splash once it has played long enough and the first data has arrived (or failed).
   useEffect(() => {
@@ -71,6 +95,41 @@ export default function App() {
     console.error(reason);
     setError(reason instanceof Error ? reason.message : String(reason));
   };
+
+  const flash = (text: string) => {
+    window.clearTimeout(noticeTimer.current);
+    setNotice(text);
+    noticeTimer.current = window.setTimeout(() => setNotice(""), 3500);
+  };
+
+  async function togglePin(target: PortalApp) {
+    if (!session) return;
+    const key = ["apps", session.user.email];
+    const flip = (pinned: boolean) =>
+      queryClient.setQueryData<PortalApp[]>(key, (list) => list?.map((a) => (a.id === target.id ? { ...a, pinned } : a)));
+    flip(!target.pinned); // instant feedback; the server answer below is the truth
+    try {
+      flip(await api.togglePin(session, target));
+    } catch (reason) {
+      flip(target.pinned);
+      showError(reason);
+    }
+  }
+
+  async function copyCredential(target: PortalApp, field: CredentialField) {
+    if (!session) return;
+    try {
+      const value = await api.revealCredential(session, target, field);
+      await writeText(value);
+      flash(`${target.name} ${field} copied. It will be cleared in ${CLIPBOARD_CLEAR_MS / 1000}s.`);
+      window.setTimeout(async () => {
+        // Only clear what we put there: leave anything the user copied since.
+        if ((await readText().catch(() => null)) === value) await writeText("").catch(() => {});
+      }, CLIPBOARD_CLEAR_MS);
+    } catch (reason) {
+      showError(reason);
+    }
+  }
 
   function hide() {
     window.clearTimeout(hideTimer.current);
@@ -131,7 +190,6 @@ export default function App() {
     localStorage.removeItem(SESSION_KEY);
     setSession(null);
     setPending(null);
-    setUnread(false);
     queryClient.removeQueries();
   }
 
@@ -142,7 +200,6 @@ export default function App() {
     localStorage.removeItem(SESSION_KEY);
     setSession(null);
     setPanel(null);
-    setUnread(false);
     setError("");
     queryClient.removeQueries();
   }
@@ -159,6 +216,14 @@ export default function App() {
     },
     shownTick,
   );
+
+  // A call that had to refresh the token announces the new session.
+  useEffect(() => {
+    allowSessionRefresh();
+    const onRefreshed = (event: Event) => setSession((event as CustomEvent<Session>).detail);
+    window.addEventListener("session-refreshed", onRefreshed);
+    return () => window.removeEventListener("session-refreshed", onRefreshed);
+  }, []);
 
   useTauriEvent("launcher-shown", shown);
   useTauriEvent("launcher-hide", hide);
@@ -226,11 +291,10 @@ export default function App() {
             aria-label="Notifications"
             onClick={() => {
               setPanel("notifications");
-              setUnread(false);
-            }}
+                      }}
           >
             <Bell />
-            {unread && panel !== "notifications" && (
+            {unread > 0 && panel !== "notifications" && (
               <m.i id="badge" initial={{ scale: 0 }} animate={{ scale: 1 }} transition={spring} />
             )}
           </button>
@@ -247,6 +311,7 @@ export default function App() {
       </header>
 
       {message && <p id="error" role="alert">{message}</p>}
+      {notice && !message && <p id="notice" role="status">{notice}</p>}
 
       <div className="screen">
         <AnimatePresence mode="wait">
@@ -262,6 +327,8 @@ export default function App() {
                 syncedAt={Math.min(apps.dataUpdatedAt, notifications.dataUpdatedAt)}
                 searchRef={searchRef}
                 onOpen={open}
+                onTogglePin={togglePin}
+                onCopy={copyCredential}
                 onLogout={logout}
               />
             ) : pending ? (
@@ -299,7 +366,16 @@ export default function App() {
           >
             <Suspense>
               {panel === "notifications" ? (
-                <NotificationsPanel items={notifications.data ?? []} onOpen={open} onClose={() => setPanel(null)} />
+                <NotificationsPanel
+                  items={notifications.data ?? []}
+                  onOpen={(item) => {
+                    void markRead([item.id]);
+                    if (item.url) void open(item.url);
+                  }}
+                  onMarkRead={(item) => void markRead([item.id])}
+                  onMarkAll={() => void markRead("all")}
+                  onClose={() => setPanel(null)}
+                />
               ) : (
                 <SettingsPanel settings={settings} updater={updater} role={session?.role} roles={session?.roles} onServerChange={dropSession} onRole={(role) => session && chooseRole(session, role)} onChange={setSettings} onError={showError} onClose={() => setPanel(null)} />
               )}

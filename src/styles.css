@@ -214,3 +214,18 @@ input[role="switch"]:checked:active::after { transform: translateX(17px); }
 /* The notch keeps its original solid look: undo the glass tile styling inside it. */
 .notch-app .tile { color: inherit; background: linear-gradient(135deg, rgb(96 205 255 / 0.28), rgb(167 139 250 / 0.28)); border: 0; box-shadow: var(--shine); }
 .notch-app .tile.portal { background: var(--accent); color: var(--on-accent); }
+
+.tabs { display: flex; gap: 4px; margin: 0 14px; }
+.tabs button { padding: 4px 14px; border-radius: 14px; border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
+.tabs button:hover { background: var(--hover); }
+.tabs button.on { background: rgb(170 224 83 / 0.18); border-color: rgb(170 224 83 / 0.5); color: #fff; }
+.card .creds { position: absolute; right: 4px; bottom: 4px; display: flex; opacity: 0; transition: opacity 0.15s ease; }
+.card:hover .creds, .card:focus-within .creds { opacity: 1; }
+.card .creds button { width: 26px; height: 26px; color: var(--muted); }
+.card .creds button:hover { color: var(--accent); }
+#notice { margin: 0 14px; padding: 8px 12px; border-radius: 6px; background: rgb(170 224 83 / 0.16); animation: rise 0.3s var(--ease); }
+.unread-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+li.read { opacity: 0.6; }
+li strong small { margin-left: 8px; font-weight: 400; }
+li .actions { display: flex; gap: 6px; }
+.panel-head h2 { flex: 1; }

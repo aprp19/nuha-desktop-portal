@@ -4,6 +4,9 @@ import {
   sendNotification,
 } from "@tauri-apps/plugin-notification";
 
+// The session lives in localStorage so the launcher and the top bar (separate windows) share it.
+export const SESSION_KEY = "session";
+
 export function readJson<T>(key: string, fallback: T): T {
   try {
     return (JSON.parse(localStorage.getItem(key) ?? "null") as T) ?? fallback;

@@ -1,12 +1,18 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { LogOut, Search, Star } from "lucide-react";
+import { KeyRound, LogOut, Search, Star, User as UserIcon } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useState, type Ref } from "react";
-import type { PortalApp, User } from "../api";
+import type { CredentialField, PortalApp, User } from "../api";
 import { rise, spring, stagger } from "../motion";
-import { readJson, writeJson } from "../lib";
 import { AppIcon } from "./AppIcon";
+
+type Scope = "all" | "global" | "personal";
+const SCOPES: { id: Scope; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "global", label: "Global" },
+  { id: "personal", label: "Mine" },
+];
 
 interface Props {
   user: User;
@@ -15,27 +21,22 @@ interface Props {
   syncedAt: number;
   searchRef: Ref<HTMLInputElement>;
   onOpen: (url: string) => void;
+  onTogglePin: (app: PortalApp) => void;
+  onCopy: (app: PortalApp, field: CredentialField) => void;
   onLogout: () => void;
 }
 
-export function Home({ user, apps, apiOnline, syncedAt, searchRef, onOpen, onLogout }: Props) {
-  const favoritesKey = `favorites:${user.email}`;
-  const [favorites, setFavorites] = useState(() => new Set(readJson<string[]>(favoritesKey, [])));
+export function Home({ user, apps, apiOnline, syncedAt, searchRef, onOpen, onTogglePin, onCopy, onLogout }: Props) {
+  const [scope, setScope] = useState<Scope>("all");
   const [query, setQuery] = useState("");
 
   const all = apps.data ?? [];
+  const needle = query.trim().toLowerCase();
   const matches = all
-    .filter((a) => `${a.name} ${a.description}`.toLowerCase().includes(query.trim().toLowerCase()))
-    .sort((a, b) => Number(favorites.has(b.id)) - Number(favorites.has(a.id)));
-  const online = all.filter((a) => a.status === "online").length;
+    .filter((a) => scope === "all" || a.scope === scope)
+    .filter((a) => `${a.name} ${a.description} ${a.workspace}`.toLowerCase().includes(needle))
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned)); // stable: the server order is kept within each group
   const initials = user.name.split(" ").map((part) => part[0]).slice(0, 2).join("");
-
-  function toggleFavorite(id: string) {
-    const next = new Set(favorites);
-    if (!next.delete(id)) next.add(id);
-    writeJson(favoritesKey, [...next]);
-    setFavorites(next);
-  }
 
   return (
     <m.main variants={stagger(0.05, 0.03)}>
@@ -58,6 +59,14 @@ export function Home({ user, apps, apiOnline, syncedAt, searchRef, onOpen, onLog
         <kbd>Ctrl K</kbd>
       </m.label>
 
+      <m.div className="tabs" role="tablist" variants={rise}>
+        {SCOPES.map(({ id, label }) => (
+          <button key={id} role="tab" aria-selected={scope === id} className={scope === id ? "on" : undefined} onClick={() => setScope(id)}>
+            {label}
+          </button>
+        ))}
+      </m.div>
+
       <m.div className="scroll" variants={rise}>
         <h2>My Applications</h2>
         <m.div id="apps" variants={stagger(0.035)}>
@@ -73,7 +82,7 @@ export function Home({ user, apps, apiOnline, syncedAt, searchRef, onOpen, onLog
             >
               <m.button
                 className="launch"
-                title={`${app.url} (${app.status})`}
+                title={`${app.url} · ${app.workspace}`}
                 whileHover={{ y: -4, transition: spring }}
                 whileTap={{ scale: 0.95, transition: spring }}
                 onClick={() => onOpen(app.url)}
@@ -81,27 +90,34 @@ export function Home({ user, apps, apiOnline, syncedAt, searchRef, onOpen, onLog
                 <span className="tile">
                   <AppIcon name={app.icon} />
                 </span>
-                <strong>
-                  {app.name}
-                  <i className={`dot ${app.status}`} />
-                </strong>
+                <strong>{app.name}</strong>
                 <small className="muted">{app.description}</small>
               </m.button>
               <button
                 className="ghost star"
-                title={favorites.has(app.id) ? "Unpin" : "Pin to top"}
-                aria-label={`Favorite ${app.name}`}
-                aria-pressed={favorites.has(app.id)}
-                onClick={() => toggleFavorite(app.id)}
+                title={app.pinned ? "Unpin" : "Pin to top"}
+                aria-label={`Pin ${app.name}`}
+                aria-pressed={app.pinned}
+                onClick={() => onTogglePin(app)}
               >
                 <Star />
               </button>
+              {app.hasCredentials && (
+                <span className="creds">
+                  <button className="ghost" title="Copy username" aria-label={`Copy ${app.name} username`} onClick={() => onCopy(app, "username")}>
+                    <UserIcon />
+                  </button>
+                  <button className="ghost" title="Copy password" aria-label={`Copy ${app.name} password`} onClick={() => onCopy(app, "password")}>
+                    <KeyRound />
+                  </button>
+                </span>
+              )}
             </m.div>
           ))}
           </AnimatePresence>
         </m.div>
         {all.length > 0 && matches.length === 0 && (
-          <p className="muted">No applications match your search.</p>
+          <p className="muted">No applications here yet.</p>
         )}
       </m.div>
 
@@ -110,7 +126,7 @@ export function Home({ user, apps, apiOnline, syncedAt, searchRef, onOpen, onLog
           <i className={`dot ${apiOnline === null ? "maintenance" : apiOnline ? "online" : "offline"}`} />
           {apiOnline === null ? "Connecting" : apiOnline ? "Hub API connected" : "Hub API offline"}
         </span>
-        {apps.data && <span>{online}/{all.length} services online</span>}
+        {apps.data && <span>{all.length} apps</span>}
         {syncedAt > 0 && (
           <span>Synced {new Date(syncedAt).toLocaleTimeString([], { timeStyle: "short" })}</span>
         )}

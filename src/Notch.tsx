@@ -51,11 +51,9 @@ export default function Notch() {
     refetchInterval: 60_000,
     refetchIntervalInBackground: true,
   });
-  const email = session?.user.email ?? "";
-  const favorites = new Set(readJson<string[]>(`favorites:${email}`, []));
-  const all = [...(apps.data ?? [])].sort((a, b) => Number(favorites.has(b.id)) - Number(favorites.has(a.id)));
+  const all = [...(apps.data ?? [])].sort((a, b) => Number(b.pinned) - Number(a.pinned));
   const needle = query.trim().toLowerCase();
-  const matches = all.filter((a) => `${a.name} ${a.description}`.toLowerCase().includes(needle));
+  const matches = all.filter((a) => `${a.name} ${a.description} ${a.workspace}`.toLowerCase().includes(needle));
   const barWidth = Math.max(340, Math.min(WINDOW.width - 20, all.length * ITEM_WIDTH + 150));
 
   const visible = session !== null && enabled;
@@ -178,10 +176,9 @@ export default function Notch() {
           <div className="notch-row">
             <div className="notch-apps">
               {matches.map((app) => (
-                <button key={app.id} className="notch-app" title={`${app.name} (${app.status})`} onClick={() => launch(app)}>
+                <button key={app.id} className="notch-app" title={`${app.name} · ${app.workspace}`} onClick={() => launch(app)}>
                   <span className="tile">
                     <AppIcon name={app.icon} />
-                    <i className={`dot ${app.status}`} />
                   </span>
                   <small>{app.name}</small>
                 </button>

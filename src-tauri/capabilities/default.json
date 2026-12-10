@@ -14,6 +14,8 @@
     "core:window:allow-set-always-on-top",
     "opener:default",
     "notification:default",
-    "updater:default"
+    "updater:default",
+    "clipboard-manager:allow-write-text",
+    "clipboard-manager:allow-read-text"
   ]
 }
