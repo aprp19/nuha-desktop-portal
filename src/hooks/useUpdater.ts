@@ -11,6 +11,8 @@ export function useUpdater() {
   const [message, setMessage] = useState("Automatic updates are not set up yet.");
   const [busy, setBusy] = useState(false);
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
+  // Download progress in bytes; total is 0 when the server does not say how big the file is.
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const announced = useRef("");
 
   async function check() {
@@ -31,14 +33,34 @@ export function useUpdater() {
     try {
       if (update) {
         setMessage("Downloading the update...");
-        await update.downloadAndInstall(); // Windows closes the app to install
+        setProgress({ done: 0, total: 0 });
+        let done = 0;
+        let total = 0;
+        await update.downloadAndInstall((event) => {
+          if (event.event === "Started") {
+            total = event.data.contentLength ?? 0;
+            setProgress({ done: 0, total });
+          } else if (event.event === "Progress") {
+            done += event.data.chunkLength;
+            setProgress({ done, total });
+          } else {
+            setProgress({ done: total || done, total });
+            setMessage("Installing the update...");
+          }
+        });
+        // Windows closes the app to run the installer, which starts it again. macOS only swaps
+        // the app files, so restart here.
+        setMessage("Update installed. Restarting...");
+        const { relaunch } = await import("@tauri-apps/plugin-process");
+        await relaunch();
       } else {
         setMessage("Checking for updates...");
         await check();
       }
     } catch (error) {
-      setMessage(`Could not check for updates: ${error instanceof Error ? error.message : error}`);
+      setMessage(`Could not ${update ? "install the update" : "check for updates"}: ${error instanceof Error ? error.message : error}`);
     } finally {
+      setProgress(null);
       setBusy(false);
     }
   }
@@ -59,7 +81,7 @@ export function useUpdater() {
     return () => window.clearInterval(timer);
   }, [configured]);
 
-  return { configured, update, message, busy, checkedAt, run };
+  return { configured, update, message, busy, checkedAt, progress, run };
 }
 
 export type Updater = ReturnType<typeof useUpdater>;

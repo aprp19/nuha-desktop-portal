@@ -109,6 +109,28 @@ function ShortcutRow({ onError }: { onError: (error: unknown) => void }) {
   );
 }
 
+const megabytes = (bytes: number) => `${(bytes / 1048576).toFixed(1)} MB`;
+
+function UpdateProgress({ done, total }: { done: number; total: number }) {
+  const percent = total ? Math.min(100, Math.round((done / total) * 100)) : undefined;
+  return (
+    <div className="progress">
+      <div
+        className="bar"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+      >
+        <span className={percent === undefined ? "indeterminate" : undefined} style={percent === undefined ? undefined : { width: `${percent}%` }} />
+      </div>
+      <span className="muted">
+        {percent === undefined ? megabytes(done) : `${megabytes(done)} of ${megabytes(total)} (${percent}%)`}
+      </span>
+    </div>
+  );
+}
+
 export default function SettingsPanel({ settings, updater, role, roles = [], onRole, onServerChange, onChange, onError, onClose }: Props) {
   const [autostart, setAutostart] = useState(false);
   const [version, setVersion] = useState("");
@@ -195,7 +217,10 @@ export default function SettingsPanel({ settings, updater, role, roles = [], onR
       <div className="group">
         <div className="option">
           <span>Version {version}</span>
-          {updater.configured && (
+          {updater.configured && updater.progress && (
+            <UpdateProgress done={updater.progress.done} total={updater.progress.total} />
+          )}
+          {updater.configured && !updater.progress && (
             <button disabled={updater.busy} onClick={updater.run}>
               {updater.update
                 ? updater.busy ? "Installing..." : `Update to ${updater.update.version}`
