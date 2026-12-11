@@ -4,6 +4,7 @@ import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useState, type Ref } from "react";
 import type { CredentialField, PortalApp, User } from "../api";
+import { SEARCH_HINT } from "../lib";
 import { rise, spring, stagger } from "../motion";
 import { AppIcon } from "./AppIcon";
 import { ScrollArea } from "./ScrollArea";
@@ -56,7 +57,7 @@ export function Home({ user, apps, syncedAt, searchRef, onOpen, onTogglePin, onC
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => event.key === "Enter" && matches[0] && onOpen(matches[0].url)}
         />
-        <kbd>Ctrl K</kbd>
+        <kbd>{SEARCH_HINT}</kbd>
       </m.label>
 
       <m.div className="tabs" role="tablist" variants={rise}>

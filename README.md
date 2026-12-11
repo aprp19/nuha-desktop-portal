@@ -1,6 +1,6 @@
 # Nuha Portal
 
-Windows 11 launcher for the team's apps, built with Tauri 2, React, TypeScript, TanStack Query and Motion.
+Windows 11 and macOS (Apple Silicon) launcher for the team's apps, built with Tauri 2, React, TypeScript, TanStack Query and Motion.
 
 ## Run
 
@@ -8,7 +8,7 @@ Windows 11 launcher for the team's apps, built with Tauri 2, React, TypeScript, 
     npm run tauri dev      # development
     npm run tauri build    # installer in src-tauri/target/release/bundle/nsis/
 
-The window starts hidden: press Ctrl+Space or click the tray icon.
+The window starts hidden: press the global shortcut (Ctrl+Space on Windows, Option+Space on macOS; change it in Settings) or click the tray icon.
 
 ## Where things are
 
@@ -22,7 +22,7 @@ The window starts hidden: press Ctrl+Space or click the tray icon.
 | `src/hooks/` | Data syncing, updates, events from Rust |
 | `src/styles.css` | Windows 11 glass style |
 | `src/motion.ts` | Animation speed and feel |
-| `src-tauri/src/lib.rs` | Tray menu, Ctrl+Space, autostart, window position |
+| `src-tauri/src/lib.rs` | Tray menu, global shortcut, autostart, window position |
 
 ## Updates
 
@@ -35,6 +35,11 @@ To publish a release:
 2. Commit, then push a tag: `git tag v0.1.1 && git push origin v0.1.1`.
 3. The `Release` workflow (`.github/workflows/release.yml`) builds the installer, signs it and
    attaches it to a GitHub release together with `latest.json`, which the app reads.
+
+The same workflow also builds the macOS `.dmg`. Tag `v0.1.2-rc1` style names to publish a
+pre-release that the updater ignores, for testing. macOS signing and notarization need Apple
+Developer secrets: see [docs/macos-signing.md](docs/macos-signing.md). Until they are added the
+app is ad-hoc signed and macOS asks users to right-click > Open the first time.
 
 One-time setup in the repository's Settings > Secrets and variables > Actions:
 

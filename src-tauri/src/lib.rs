@@ -1,5 +1,9 @@
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
     time::Duration,
 };
 use tauri::{
@@ -8,12 +12,76 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent, Wry,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_window_state::StateFlags;
 
 struct AutostartItem(CheckMenuItem<Wry>);
-struct ShortcutOk(bool);
 struct UpdatesOn(bool);
+
+/// The global shortcut that shows or hides the launcher, as the user typed it ("Alt+Space").
+struct ShortcutCfg {
+    accelerator: Mutex<String>,
+    registered: AtomicBool,
+}
+
+#[derive(serde::Serialize)]
+struct ShortcutInfo {
+    accelerator: String,
+    registered: bool,
+    default: String,
+}
+
+/// Ctrl+Space is taken by the input source switcher on macOS, so Alt+Space is the default there.
+fn default_shortcut() -> &'static str {
+    if cfg!(target_os = "macos") { "Alt+Space" } else { "Ctrl+Space" }
+}
+
+fn shortcut_file(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_config_dir().ok().map(|dir| dir.join("shortcut.txt"))
+}
+
+/// The saved shortcut, or the default if none was saved or the file no longer parses.
+fn load_shortcut(app: &AppHandle) -> String {
+    shortcut_file(app)
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .map(|text| text.trim().to_owned())
+        .filter(|text| text.parse::<Shortcut>().is_ok())
+        .unwrap_or_else(|| default_shortcut().to_owned())
+}
+
+fn save_shortcut(app: &AppHandle, accelerator: &str) -> Result<(), String> {
+    let file = shortcut_file(app).ok_or("no settings folder")?;
+    if accelerator == default_shortcut() {
+        let _ = std::fs::remove_file(file); // nothing to remember
+        return Ok(());
+    }
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(file, accelerator).map_err(|e| e.to_string())
+}
+
+/// Registers the shortcut unless it already is; false when another program owns it.
+fn register_shortcut(app: &AppHandle, accelerator: &str) -> bool {
+    let Ok(shortcut) = accelerator.parse::<Shortcut>() else { return false };
+    let keys = app.global_shortcut();
+    keys.is_registered(shortcut) || keys.register(shortcut).is_ok()
+}
+
+fn unregister_shortcut(app: &AppHandle, accelerator: &str) {
+    if let Ok(shortcut) = accelerator.parse::<Shortcut>() {
+        let _ = app.global_shortcut().unregister(shortcut);
+    }
+}
+
+fn shortcut_info(state: &ShortcutCfg) -> ShortcutInfo {
+    ShortcutInfo {
+        accelerator: state.accelerator.lock().unwrap().clone(),
+        registered: state.registered.load(Ordering::Relaxed),
+        default: default_shortcut().to_owned(),
+    }
+}
+
 /// The launcher window is on screen (visible and not minimized).
 fn portal_showing(app: &AppHandle) -> bool {
     app.get_webview_window("main")
@@ -101,8 +169,45 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn shortcut_available(state: State<ShortcutOk>) -> bool {
-    state.0
+fn get_shortcut(state: State<ShortcutCfg>) -> ShortcutInfo {
+    shortcut_info(&state)
+}
+
+/// Switches to a new shortcut. The old one keeps working if the new one cannot be registered.
+#[tauri::command]
+fn set_shortcut(
+    app: AppHandle,
+    state: State<ShortcutCfg>,
+    accelerator: String,
+) -> Result<ShortcutInfo, String> {
+    accelerator.parse::<Shortcut>().map_err(|_| "That is not a valid shortcut.")?;
+    let old = state.accelerator.lock().unwrap().clone();
+    unregister_shortcut(&app, &old);
+    if !register_shortcut(&app, &accelerator) {
+        let restored = register_shortcut(&app, &old);
+        state.registered.store(restored, Ordering::Relaxed);
+        return Err("Another program already uses that shortcut.".into());
+    }
+    save_shortcut(&app, &accelerator)?;
+    *state.accelerator.lock().unwrap() = accelerator;
+    state.registered.store(true, Ordering::Relaxed);
+    Ok(shortcut_info(&state))
+}
+
+#[tauri::command]
+fn reset_shortcut(app: AppHandle, state: State<ShortcutCfg>) -> Result<ShortcutInfo, String> {
+    set_shortcut(app, state, default_shortcut().to_owned())
+}
+
+/// While the settings page records a new combination, the current shortcut must not fire.
+#[tauri::command]
+fn pause_shortcut(app: AppHandle, state: State<ShortcutCfg>, paused: bool) {
+    let accelerator = state.accelerator.lock().unwrap().clone();
+    if paused {
+        unregister_shortcut(&app, &accelerator);
+    } else {
+        state.registered.store(register_shortcut(&app, &accelerator), Ordering::Relaxed);
+    }
 }
 
 /// Shows, hides or resizes the top-centre "notch" bar. Sizes are logical pixels; the bar stays
@@ -119,12 +224,14 @@ fn set_notch(app: AppHandle, visible: bool, width: f64, height: f64) -> Result<(
         .ok_or("no monitor")?;
     let scale = monitor.scale_factor();
     let (area, wide) = (monitor.position(), monitor.size().width as f64);
+    // On macOS the bar sits under the menu bar instead of on top of it.
+    let top = if cfg!(target_os = "macos") { monitor.work_area().position.y } else { area.y };
     window
         .set_size(tauri::LogicalSize::new(width, height))
         .map_err(|e| e.to_string())?;
     let x = area.x + ((wide - width * scale) / 2.0).round() as i32;
     window
-        .set_position(PhysicalPosition::new(x, area.y))
+        .set_position(PhysicalPosition::new(x, top))
         .map_err(|e| e.to_string())?;
     if !window.is_visible().unwrap_or(false) {
         window.show().map_err(|e| e.to_string())?;
@@ -184,7 +291,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_autostart,
             set_autostart,
-            shortcut_available,
+            get_shortcut,
+            set_shortcut,
+            reset_shortcut,
+            pause_shortcut,
             updates_configured,
             set_notch,
             set_notch_asleep,
@@ -192,6 +302,16 @@ pub fn run() {
             portal_open
         ])
         .setup(|app| {
+            // A tray widget: no Dock icon or menu bar of its own on macOS.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            #[cfg(target_os = "windows")]
+            if let Some(window) = app.get_webview_window("main") {
+                use tauri::window::{Effect, EffectsBuilder};
+                let _ = window.set_effects(EffectsBuilder::new().effect(Effect::Acrylic).build());
+            }
+
             // Updates stay off until a signing key and server are in tauri.conf.json.
             let updates = app.config().plugins.0.contains_key("updater");
             if updates {
@@ -202,15 +322,18 @@ pub fn run() {
             watch_notch(app.handle().clone());
 
             // Another program may own the shortcut; the tray still works then.
-            let toggle = Shortcut::new(Some(Modifiers::CONTROL), Code::Space);
-            let registered = app.global_shortcut().register(toggle);
-            app.manage(ShortcutOk(registered.is_ok()));
+            let accelerator = load_shortcut(app.handle());
+            let registered = register_shortcut(app.handle(), &accelerator);
+            app.manage(ShortcutCfg {
+                accelerator: Mutex::new(accelerator),
+                registered: AtomicBool::new(registered),
+            });
 
             let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
             let autostart = CheckMenuItem::with_id(
                 app,
                 "autostart",
-                "Start with Windows",
+                if cfg!(target_os = "macos") { "Start at login" } else { "Start with Windows" },
                 true,
                 app.autolaunch().is_enabled().unwrap_or(false),
                 None::<&str>,

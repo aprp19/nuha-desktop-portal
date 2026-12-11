@@ -1,15 +1,26 @@
 name: Release
 
 # Push a tag such as v0.1.1 (after raising "version" in package.json, src-tauri/Cargo.toml and
-# src-tauri/tauri.conf.json) to build the Windows installer and publish it with latest.json,
-# which the app's updater reads.
+# src-tauri/tauri.conf.json) to build the Windows installer and the macOS (Apple Silicon) .dmg,
+# and publish them with latest.json, which the app's updater reads.
+# A tag with a dash, such as v0.1.2-rc1, is published as a pre-release: the updater ignores it.
+# macOS signing is described in docs/macos-signing.md; without the APPLE_* secrets the build is
+# ad-hoc signed, which runs but needs the Gatekeeper workaround.
 on:
   push:
     tags: ["v*"]
 
 jobs:
   release:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            args: ""
+          - os: macos-latest
+            args: --target aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: write
     steps:
@@ -19,10 +30,47 @@ jobs:
           node-version: 22
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin' || '' }}
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
       - run: npm ci
+
+      # Use the Apple Developer ID certificate when its secrets exist; otherwise sign ad-hoc ("-").
+      - name: Choose macOS signing
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          CERT_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID_SECRET: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD_SECRET: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID_SECRET: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$CERT" ] && [ -n "$CERT_PASSWORD" ] && [ -n "$IDENTITY" ]; then
+            echo "Signing with the Developer ID certificate."
+            {
+              echo "APPLE_CERTIFICATE=$CERT"
+              echo "APPLE_CERTIFICATE_PASSWORD=$CERT_PASSWORD"
+              echo "APPLE_SIGNING_IDENTITY=$IDENTITY"
+            } >> "$GITHUB_ENV"
+            if [ -n "$APPLE_ID_SECRET" ] && [ -n "$APPLE_PASSWORD_SECRET" ] && [ -n "$APPLE_TEAM_ID_SECRET" ]; then
+              echo "Notarizing."
+              {
+                echo "APPLE_ID=$APPLE_ID_SECRET"
+                echo "APPLE_PASSWORD=$APPLE_PASSWORD_SECRET"
+                echo "APPLE_TEAM_ID=$APPLE_TEAM_ID_SECRET"
+              } >> "$GITHUB_ENV"
+            else
+              echo "::warning::Signed but NOT notarized: APPLE_ID, APPLE_PASSWORD or APPLE_TEAM_ID is missing."
+            fi
+          else
+            echo "::warning::No Apple certificate secrets: building an ad-hoc signed app (see docs/macos-signing.md)."
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+          fi
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -33,5 +81,6 @@ jobs:
           releaseName: Nuha Portal ${{ github.ref_name }}
           releaseBody: See the assets to download and install.
           releaseDraft: false
-          prerelease: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
           includeUpdaterJson: true
+          args: ${{ matrix.args }}

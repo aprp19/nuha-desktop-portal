@@ -2,6 +2,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { acceleratorFrom, AUTOSTART_LABEL, formatShortcut } from "../lib";
 import { useTauriEvent } from "../hooks/useTauriEvent";
 import { DEFAULT_GATEWAY_URL, getGatewayUrl, pingGateway, setGatewayUrl, type Role } from "../api";
 import type { Updater } from "../hooks/useUpdater";
@@ -34,9 +35,82 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
   );
 }
 
+interface ShortcutInfo {
+  accelerator: string;
+  registered: boolean;
+  default: string;
+}
+
+/** Shows the global shortcut; click it, then press the new combination. */
+function ShortcutRow({ onError }: { onError: (error: unknown) => void }) {
+  const [info, setInfo] = useState<ShortcutInfo>();
+  const [recording, setRecording] = useState(false);
+  const [note, setNote] = useState("");
+
+  useEffect(() => {
+    invoke<ShortcutInfo>("get_shortcut").then(setInfo, onError);
+  }, []);
+
+  useEffect(() => {
+    if (!recording) return;
+    // The current shortcut must not fire while its replacement is being typed.
+    void invoke("pause_shortcut", { paused: true });
+    function onKey(event: KeyboardEvent) {
+      event.preventDefault();
+      event.stopPropagation(); // Escape here cancels recording, it must not close the panel
+      if (event.key === "Escape") return setRecording(false);
+      const accelerator = acceleratorFrom(event);
+      if (!accelerator) {
+        if (!/^(Control|Shift|Alt|Meta)$/.test(event.key)) setNote("Hold Ctrl, Alt, Shift or ⌘ together with a key.");
+        return;
+      }
+      setRecording(false);
+      invoke<ShortcutInfo>("set_shortcut", { accelerator }).then(
+        (next) => (setInfo(next), setNote("")),
+        (reason) => setNote(String(reason)),
+      );
+    }
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      // Put the shortcut back (a freshly set one is already registered).
+      invoke("pause_shortcut", { paused: false }).catch(onError);
+    };
+  }, [recording]);
+
+  function reset() {
+    setNote("");
+    invoke<ShortcutInfo>("reset_shortcut").then(setInfo, (reason) => setNote(String(reason)));
+  }
+
+  if (!info) return null;
+  return (
+    <>
+      <div className="group">
+        <div className="option">
+          <span>Show / hide shortcut</span>
+          <span className="shortcut-actions">
+            {info.accelerator !== info.default && !recording && (
+              <button type="button" onClick={reset}>Reset</button>
+            )}
+            <button type="button" className="shortcut-key" onClick={() => (setNote(""), setRecording(!recording))}>
+              {recording ? "Press keys…" : formatShortcut(info.accelerator)}
+            </button>
+          </span>
+        </div>
+      </div>
+      <p className="muted">
+        {note ||
+          (info.registered
+            ? `Press ${formatShortcut(info.accelerator)} anywhere to show or hide Nuha Portal.`
+            : `${formatShortcut(info.accelerator)} is taken by another program. Pick another one, or use the tray icon.`)}
+      </p>
+    </>
+  );
+}
+
 export default function SettingsPanel({ settings, updater, role, roles = [], onRole, onServerChange, onChange, onError, onClose }: Props) {
   const [autostart, setAutostart] = useState(false);
-  const [shortcutOk, setShortcutOk] = useState(true);
   const [version, setVersion] = useState("");
   const [server, setServer] = useState(getGatewayUrl);
   const [serverNote, setServerNote] = useState("");
@@ -63,7 +137,6 @@ export default function SettingsPanel({ settings, updater, role, roles = [], onR
 
   useEffect(() => {
     invoke<boolean>("get_autostart").then(setAutostart, onError);
-    invoke<boolean>("shortcut_available").then(setShortcutOk, onError);
     getVersion().then(setVersion, onError);
   }, []);
   // Rust reports the real state after any change, including from the tray menu.
@@ -95,7 +168,7 @@ export default function SettingsPanel({ settings, updater, role, roles = [], onR
         <Toggle label="Always on top" checked={settings.alwaysOnTop} onChange={(alwaysOnTop) => onChange({ ...settings, alwaysOnTop })} />
         <Toggle label="Hide when clicking outside" checked={settings.autoHide} onChange={(autoHide) => onChange({ ...settings, autoHide })} />
         <Toggle label="Show top bar" checked={settings.notch} onChange={(notch) => onChange({ ...settings, notch })} />
-        <Toggle label="Start with Windows" checked={autostart} onChange={(enabled) => void invoke("set_autostart", { enabled }).catch(onError)} />
+        <Toggle label={AUTOSTART_LABEL} checked={autostart} onChange={(enabled) => void invoke("set_autostart", { enabled }).catch(onError)} />
       </div>
       <div className="group">
         <form
@@ -118,11 +191,7 @@ export default function SettingsPanel({ settings, updater, role, roles = [], onR
         </form>
       </div>
       {serverNote && <p className="muted">{serverNote} Changing the server signs you out.</p>}
-      <p className="muted">
-        {shortcutOk
-          ? "Press Ctrl + Space anywhere to show or hide Nuha Portal."
-          : "Ctrl + Space is taken by another program. Use the tray icon."}
-      </p>
+      <ShortcutRow onError={onError} />
       <div className="group">
         <div className="option">
           <span>Version {version}</span>

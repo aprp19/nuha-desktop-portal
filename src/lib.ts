@@ -23,3 +23,39 @@ export async function toast(title: string, body: string) {
   if (!allowed) allowed = (await requestPermission()) === "granted";
   if (allowed) sendNotification({ title, body });
 }
+
+export const IS_MAC = /Mac/i.test(navigator.platform);
+
+/** Windows says "Start with Windows"; macOS calls it logging in. */
+export const AUTOSTART_LABEL = IS_MAC ? "Start at login" : "Start with Windows";
+
+/** The in-app search shortcut: Cmd+K on macOS, Ctrl+K elsewhere. */
+export const SEARCH_HINT = IS_MAC ? "⌘ K" : "Ctrl K";
+
+const MAC_SYMBOLS: Record<string, string> = { Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Super: "⌘" };
+
+/** "Alt+Space" -> "⌥ Space" on macOS, "Alt + Space" elsewhere. */
+export function formatShortcut(accelerator: string): string {
+  const keys = accelerator.split("+");
+  return IS_MAC ? keys.map((key) => MAC_SYMBOLS[key] ?? key).join(" ") : keys.join(" + ");
+}
+
+/**
+ * Turns a key press into an accelerator the Rust side parses ("Ctrl+Shift+K"), or null while only
+ * modifiers are held or the key is not supported. A shortcut needs at least one modifier, or it
+ * would swallow ordinary typing in every program.
+ */
+export function acceleratorFrom(event: KeyboardEvent): string | null {
+  const code = event.code;
+  if (/^(Control|Shift|Alt|Meta|OS)(Left|Right)$/.test(code)) return null;
+  let key: string | null = null;
+  if (/^Key[A-Z]$/.test(code)) key = code.slice(3);
+  else if (/^Digit[0-9]$/.test(code)) key = code.slice(5);
+  else if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) key = code;
+  else if (["Space", "Enter", "Tab", "Backspace", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(code)) key = code;
+  else if (code === "Minus" || code === "Equal" || code === "Comma" || code === "Period" || code === "Slash" || code === "Semicolon" || code === "Quote" || code === "Backquote" || code === "Backslash" || code === "BracketLeft" || code === "BracketRight") key = code;
+  if (!key) return null;
+  const modifiers = [event.ctrlKey && "Ctrl", event.altKey && "Alt", event.shiftKey && "Shift", event.metaKey && "Super"].filter(Boolean);
+  if (modifiers.length === 0) return null;
+  return [...modifiers, key].join("+");
+}

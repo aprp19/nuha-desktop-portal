@@ -20,7 +20,7 @@ import { useNotificationStream } from "./hooks/useNotificationStream";
 import { useSessionRefresh } from "./hooks/useSessionRefresh";
 import { useTauriEvent } from "./hooks/useTauriEvent";
 import { useUpdater } from "./hooks/useUpdater";
-import { readJson, SESSION_KEY, toast, writeJson } from "./lib";
+import { IS_MAC, readJson, SESSION_KEY, toast, writeJson } from "./lib";
 import { leave, passThrough, rise, spring, stagger, windowVariants } from "./motion";
 
 // Secondary screens load the first time they are opened.
@@ -303,7 +303,7 @@ export default function App() {
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.ctrlKey && event.key.toLowerCase() === "k") {
+      if ((IS_MAC ? event.metaKey : event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setPanel(null);
         // Wait for the panel to close so the search box can take focus.

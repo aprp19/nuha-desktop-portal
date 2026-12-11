@@ -266,3 +266,6 @@ li .actions .clear:hover { color: #ff99a4; }
 .scroll-bar:hover .scroll-thumb, .scroll-thumb[data-state="visible"]:active { background: rgb(170 224 83 / 0.7); }
 @keyframes scroll-in { from { opacity: 0; } }
 @keyframes scroll-out { to { opacity: 0; } }
+
+.shortcut-actions { display: flex; align-items: center; gap: 6px; }
+.shortcut-key { min-width: 96px; font-variant-numeric: tabular-nums; }
