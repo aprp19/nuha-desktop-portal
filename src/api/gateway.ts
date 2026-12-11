@@ -2,24 +2,42 @@
 import { readJson, SESSION_KEY, writeJson } from "../lib";
 import type { Credentials, CredentialField, PortalApi, PortalApp, PortalNotification, Session } from "./types";
 
-const URL_KEY = "gatewayUrl";
-export const DEFAULT_GATEWAY_URL = (import.meta.env.VITE_GATEWAY_URL ?? "http://localhost:8080").replace(/\/+$/, "");
+const ENV_KEY = "environment";
+const LEGACY_URL_KEY = "gatewayUrl"; // versions before 0.1.5 let the user type a server address
 
-/** The server the widget talks to: the user's setting, else the build default. */
-export const getGatewayUrl = () => localStorage.getItem(URL_KEY) || DEFAULT_GATEWAY_URL;
+export type Environment = "dev" | "prod";
 
-/** Saves a new server address; an empty value restores the default. Returns the cleaned URL. */
-export function setGatewayUrl(value: string) {
-  const text = value.trim().replace(/\/+$/, "");
-  if (!text) {
-    localStorage.removeItem(URL_KEY);
-    return DEFAULT_GATEWAY_URL;
-  }
-  const url = new URL(text); // throws on garbage
-  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("The address must start with http:// or https://");
-  localStorage.setItem(URL_KEY, text);
-  return text;
+/** Each environment has its own backend and its own Turnstile site key (public, not a secret). */
+export const ENVIRONMENTS: Record<Environment, { label: string; url: string; turnstileSiteKey: string }> = {
+  dev: { label: "DEV", url: "https://dev-crm.app.nuha.care", turnstileSiteKey: "0x4AAAAAAD7MJAtvmLAdQKfA" },
+  prod: { label: "PROD", url: "https://crm.app.nuha.care", turnstileSiteKey: "0x4AAAAAAD7smYPWQ8DPITwY" },
+};
+
+// Installed builds talk to production; `npm run tauri dev` talks to dev.
+const DEFAULT_ENVIRONMENT: Environment = import.meta.env.DEV ? "dev" : "prod";
+
+/** Keeps users who typed one of the two known addresses on that environment. */
+function migrateLegacyServer() {
+  const old = localStorage.getItem(LEGACY_URL_KEY);
+  if (old === null) return;
+  localStorage.removeItem(LEGACY_URL_KEY);
+  const url = old.trim().replace(/\/+$/, "").toLowerCase();
+  const match = (Object.keys(ENVIRONMENTS) as Environment[]).find((name) => ENVIRONMENTS[name].url === url);
+  if (match && !localStorage.getItem(ENV_KEY)) localStorage.setItem(ENV_KEY, match);
 }
+migrateLegacyServer();
+
+export function getEnvironment(): Environment {
+  const saved = localStorage.getItem(ENV_KEY);
+  return saved === "dev" || saved === "prod" ? saved : DEFAULT_ENVIRONMENT;
+}
+
+export const setEnvironment = (name: Environment) => localStorage.setItem(ENV_KEY, name);
+
+/** The server the widget talks to. */
+export const getGatewayUrl = () => ENVIRONMENTS[getEnvironment()].url;
+
+export const getTurnstileSiteKey = () => ENVIRONMENTS[getEnvironment()].turnstileSiteKey;
 
 /** A notification link is an absolute URL or a path on the CRM website, which is the server itself. */
 function resolveLink(cta?: { url?: string; link?: string; href?: string } | null) {
@@ -27,12 +45,6 @@ function resolveLink(cta?: { url?: string; link?: string; href?: string } | null
   if (!link) return {};
   if (/^https?:\/\//i.test(link)) return { url: link };
   return link.startsWith("/") ? { url: getGatewayUrl() + link } : {};
-}
-
-/** Checks that a gateway answers at the given address. */
-export async function pingGateway(base: string) {
-  const response = await fetch(`${base}/health`).catch(() => null);
-  if (!response?.ok) throw new Error(response ? `Server answered ${response.status}` : "Cannot reach the server");
 }
 
 /** Gateway envelope: { statusCode, message, data } */

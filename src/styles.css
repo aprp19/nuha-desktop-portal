@@ -285,3 +285,8 @@ html.mac { --card: rgb(255 255 255 / 0.08); }
 .progress .bar span.indeterminate { width: 35%; animation: slide 1.1s ease-in-out infinite alternate; }
 @keyframes slide { from { margin-left: 0; } to { margin-left: 65%; } }
 @media (prefers-reduced-motion: reduce) { .progress .bar span.indeterminate { animation: none; width: 100%; opacity: 0.5; } }
+
+.segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.segmented button { border: 0; border-radius: 0; min-width: 56px; background: transparent; box-shadow: none; }
+.segmented button + button { border-left: 1px solid var(--line); }
+.segmented button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }

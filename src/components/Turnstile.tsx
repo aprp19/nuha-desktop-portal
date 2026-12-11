@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
-
-export const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY ?? "0x4AAAAAAD7MJAtvmLAdQKfA";
+import { getTurnstileSiteKey } from "../api";
 
 interface TurnstileApi {
   render(el: HTMLElement, options: Record<string, unknown>): string;
@@ -52,7 +51,7 @@ export function Turnstile({ onToken, onError, handle }: Props) {
       () => {
         if (gone || !box.current || !window.turnstile) return;
         id = window.turnstile.render(box.current, {
-          sitekey: TURNSTILE_SITE_KEY,
+          sitekey: getTurnstileSiteKey(),
           theme: "dark",
           size: "flexible",
           appearance: "interaction-only", // invisible unless Cloudflare needs the user to act

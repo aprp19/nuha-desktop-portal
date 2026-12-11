@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { acceleratorFrom, AUTOSTART_LABEL, formatShortcut } from "../lib";
 import { useTauriEvent } from "../hooks/useTauriEvent";
-import { DEFAULT_GATEWAY_URL, getGatewayUrl, pingGateway, setGatewayUrl, type Role } from "../api";
+import { ENVIRONMENTS, getEnvironment, setEnvironment, type Environment, type Role } from "../api";
 import type { Updater } from "../hooks/useUpdater";
 import { ScrollArea } from "./ScrollArea";
 
@@ -20,7 +20,7 @@ interface Props {
   role?: Role;
   roles?: Role[];
   onRole?: (role: Role) => void;
-  onServerChange?: () => void; // called after the server address changed
+  onServerChange?: () => void; // called after the environment changed
   onChange: (settings: Settings) => void;
   onError: (error: unknown) => void;
   onClose: () => void;
@@ -134,27 +134,12 @@ function UpdateProgress({ done, total }: { done: number; total: number }) {
 export default function SettingsPanel({ settings, updater, role, roles = [], onRole, onServerChange, onChange, onError, onClose }: Props) {
   const [autostart, setAutostart] = useState(false);
   const [version, setVersion] = useState("");
-  const [server, setServer] = useState(getGatewayUrl);
-  const [serverNote, setServerNote] = useState("");
-  const [checking, setChecking] = useState(false);
-  async function saveServer(value: string) {
-    setChecking(true);
-    setServerNote("");
-    try {
-      const before = getGatewayUrl();
-      const url = setGatewayUrl(value);
-      const changed = url !== before;
-      setServer(url);
-      await pingGateway(url).then(
-        () => setServerNote("Connected."),
-        (reason) => setServerNote(`Saved, but ${reason instanceof Error ? reason.message : reason}.`),
-      );
-      if (changed) onServerChange?.();
-    } catch (reason) {
-      setServerNote(reason instanceof Error ? reason.message : "Invalid address.");
-    } finally {
-      setChecking(false);
-    }
+  const [environment, setEnvironmentState] = useState(getEnvironment);
+  function chooseEnvironment(next: Environment) {
+    if (next === environment) return;
+    setEnvironment(next);
+    setEnvironmentState(next);
+    onServerChange?.(); // the session belongs to the other environment, so it signs out
   }
 
   useEffect(() => {
@@ -193,26 +178,18 @@ export default function SettingsPanel({ settings, updater, role, roles = [], onR
         <Toggle label={AUTOSTART_LABEL} checked={autostart} onChange={(enabled) => void invoke("set_autostart", { enabled }).catch(onError)} />
       </div>
       <div className="group">
-        <form
-          className="option server"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void saveServer(server);
-          }}
-        >
-          <span>Server</span>
-          <input
-            type="text"
-            value={server}
-            spellCheck={false}
-            placeholder={DEFAULT_GATEWAY_URL}
-            onChange={(e) => setServer(e.target.value)}
-          />
-          <button type="submit" disabled={checking}>{checking ? "Checking…" : "Save"}</button>
-          <button type="button" disabled={checking} onClick={() => void saveServer("")}>Reset</button>
-        </form>
+        <div className="option">
+          <span>Environment</span>
+          <span className="segmented" role="group" aria-label="Environment">
+            {(Object.keys(ENVIRONMENTS) as Environment[]).map((name) => (
+              <button key={name} type="button" aria-pressed={environment === name} onClick={() => chooseEnvironment(name)}>
+                {ENVIRONMENTS[name].label}
+              </button>
+            ))}
+          </span>
+        </div>
       </div>
-      {serverNote && <p className="muted">{serverNote} Changing the server signs you out.</p>}
+      <p className="muted">Connected to {ENVIRONMENTS[environment].url.replace("https://", "")}. Switching environment signs you out.</p>
       <ShortcutRow onError={onError} />
       <div className="group">
         <div className="option">

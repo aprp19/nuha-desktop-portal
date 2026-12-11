@@ -8,7 +8,7 @@ import { Bell, Minus, Settings as SettingsIcon, X } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { allowSessionRefresh, api, type CredentialField, type Credentials, type PortalApp, type PortalNotification, type Role, type Session } from "./api";
+import { allowSessionRefresh, api, getEnvironment, type CredentialField, type Credentials, type PortalApp, type PortalNotification, type Role, type Session } from "./api";
 import logo from "./assets/logo-mark.svg";
 import { Home } from "./components/Home";
 import { LoginForm } from "./components/LoginForm";
@@ -231,11 +231,11 @@ export default function App() {
     }
   }
 
-  // The token belongs to the old server: forget it and go back to the sign-in page.
+  // The token belongs to the old environment: forget it and go back to the sign-in page.
   function dropSession() {
     setSplash(false);
     setPanel(null);
-    flash("Server saved. Please sign in again.");
+    flash("Environment changed. Please sign in again.");
     localStorage.removeItem(SESSION_KEY);
     setSession(null);
     setPending(null);
@@ -410,7 +410,8 @@ export default function App() {
                 <m.h1 variants={rise}>Welcome back</m.h1>
                 <m.p className="muted" variants={rise}>Sign in with your Nuha Hub account to continue.</m.p>
                 <m.div variants={rise}>
-                  <LoginForm onSubmit={login} />
+                  {/* Keyed so the bot check restarts with the other environment's site key. */}
+                  <LoginForm key={getEnvironment()} onSubmit={login} />
                 </m.div>
                 <m.small className="muted brand" variants={rise}>Neural Universal Healthcare Application</m.small>
               </m.section>
