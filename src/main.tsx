@@ -4,7 +4,11 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import Notch from "./Notch";
+import { IS_MAC } from "./lib";
 import "./styles.css";
+
+// macOS blurs less than Windows acrylic, so its glass layers are a little denser.
+if (IS_MAC) document.documentElement.classList.add("mac");
 
 const queryClient = new QueryClient({
   defaultOptions: {

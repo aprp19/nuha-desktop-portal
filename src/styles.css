@@ -269,3 +269,12 @@ li .actions .clear:hover { color: #ff99a4; }
 
 .shortcut-actions { display: flex; align-items: center; gap: 6px; }
 .shortcut-key { min-width: 96px; font-variant-numeric: tabular-nums; }
+
+html.mac #shell {
+  background:
+    radial-gradient(120% 60% at 0% 0%, rgb(170 224 83 / 0.13), transparent 70%),
+    radial-gradient(100% 60% at 100% 100%, rgb(20 140 130 / 0.18), transparent 70%),
+    rgb(24 30 30 / 0.6);
+  border-radius: 12px;
+}
+html.mac { --card: rgb(255 255 255 / 0.08); }

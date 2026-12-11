@@ -306,10 +306,16 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-            #[cfg(target_os = "windows")]
+            // The page is translucent; the blur behind it is native: acrylic on Windows, a dark
+            // vibrancy with rounded corners on macOS (which has no acrylic).
             if let Some(window) = app.get_webview_window("main") {
                 use tauri::window::{Effect, EffectsBuilder};
-                let _ = window.set_effects(EffectsBuilder::new().effect(Effect::Acrylic).build());
+                let effects = if cfg!(target_os = "macos") {
+                    EffectsBuilder::new().effect(Effect::HudWindow).radius(12.0).build()
+                } else {
+                    EffectsBuilder::new().effect(Effect::Acrylic).build()
+                };
+                let _ = window.set_effects(effects);
             }
 
             // Updates stay off until a signing key and server are in tauri.conf.json.
