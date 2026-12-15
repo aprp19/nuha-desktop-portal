@@ -165,7 +165,13 @@ input[role="switch"]:checked:active::after { transform: translateX(17px); }
 
 /* Top bar ("notch"): a fixed transparent window; only the black shape inside it animates. */
 .notch-stage { width: 100%; height: 100%; display: flex; justify-content: center; align-items: flex-start; overflow: hidden; }
-.notch { position: relative; flex: none; overflow: hidden; background: #000; border-radius: 0 0 10px 10px; box-shadow: inset 0 -1px 0 rgb(255 255 255 / 0.08); will-change: width, height; }
+.notch { position: relative; flex: none; will-change: width, height; }
+/* The shape itself; clips the content while it grows. */
+.notch-body { position: absolute; inset: 0; overflow: hidden; background: #000; border-radius: 0 0 10px 10px; box-shadow: inset 0 -1px 0 rgb(255 255 255 / 0.08); }
+/* Like a MacBook notch, the top corners flare outward into the screen edge. */
+.notch::before, .notch::after { content: ""; position: absolute; top: 0; width: 12px; height: 12px; pointer-events: none; }
+.notch::before { right: 100%; background: radial-gradient(circle at 0 100%, transparent 12px, #000 12.5px); }
+.notch::after { left: 100%; background: radial-gradient(circle at 100% 100%, transparent 12px, #000 12.5px); }
 .notch-handle { position: absolute; left: 50%; bottom: 3px; width: 36px; height: 3px; margin-left: -18px; border-radius: 2px; background: rgb(255 255 255 / 0.35); }
 .notch-content { position: absolute; top: 0; left: 50%; translate: -50% 0; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 8px; }
 .notch-search { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 17px; background: rgb(255 255 255 / 0.07); color: var(--muted); }

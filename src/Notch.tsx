@@ -11,7 +11,8 @@ import { groupByWorkspace, readJson } from "./lib";
 
 // The window is a fixed transparent canvas; only the black shape inside it grows and shrinks.
 // That keeps the animation on the GPU instead of resizing a native window every frame.
-const WINDOW = { width: 720, height: 180 };
+const WINDOW = { width: 760, height: 180 }; // wider than the bar: the flared top corners sit outside it
+const EAR = 12; // radius of those flared corners, as on a MacBook notch (keep in sync with styles.css)
 const PILL = { width: 150, height: 12 };
 const BAR_HEIGHT = 150;
 const BANNER = { width: 460, height: 84 };
@@ -63,7 +64,7 @@ export default function Notch() {
   const needle = query.trim().toLowerCase();
   const groups = groupByWorkspace(all.filter((a) => `${a.name} ${a.description} ${a.workspace}`.toLowerCase().includes(needle)));
   const matches = groups.flatMap((g) => g.sections.flatMap((s) => s.apps)); // display order, for Enter
-  const barWidth = Math.max(340, Math.min(WINDOW.width - 20, all.length * ITEM_WIDTH + groupByWorkspace(all).reduce((sum, g) => sum + g.sections.length, 0) * 12 + 150));
+  const barWidth = Math.max(340, Math.min(WINDOW.width - 2 * EAR - 16, all.length * ITEM_WIDTH + groupByWorkspace(all).reduce((sum, g) => sum + g.sections.length, 0) * 12 + 150));
 
   const visible = session !== null && enabled;
   useEffect(() => {
@@ -203,8 +204,6 @@ export default function Notch() {
           y: portalOpen ? -(PILL.height + 6) : 0,
           width: banner ? BANNER.width : open ? barWidth : PILL.width,
           height: banner ? BANNER.height : open ? BAR_HEIGHT : PILL.height,
-          borderBottomLeftRadius: open || banner ? 22 : 10,
-          borderBottomRightRadius: open || banner ? 22 : 10,
         }}
         // Coming back waits for the launcher to finish its closing animation; hover growth never waits.
         transition={{ ...shape, y: { ...shape, delay: portalOpen ? 0 : 0.2 } }}
@@ -219,6 +218,12 @@ export default function Notch() {
           scheduleCollapse();
         }}
       >
+        <m.div
+          className="notch-body"
+          initial={false}
+          animate={{ borderBottomLeftRadius: open || banner ? 26 : 10, borderBottomRightRadius: open || banner ? 26 : 10 }}
+          transition={shape}
+        >
         <m.div className="notch-handle" initial={false} animate={{ opacity: open || banner ? 0 : 1 }} transition={{ duration: 0.12 }} />
         {unread > 0 && !open && !banner && <span className="notch-unread" title={`${unread} unread`} />}
         <m.div
@@ -304,6 +309,7 @@ export default function Notch() {
               </button>
             </>
           )}
+        </m.div>
         </m.div>
       </m.div>
     </div>
