@@ -1,23 +1,26 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
+import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Bell, LayoutGrid, Search, X } from "lucide-react";
+import { Bell, KeyRound, LayoutGrid, Link2, Lock, Search, Settings, Star, User as UserIcon, X } from "lucide-react";
 import * as m from "motion/react-m";
 import { useEffect, useRef, useState } from "react";
-import { api, type PortalApp, type PortalNotification, type Session } from "./api";
+import { api, type CredentialField, type PortalApp, type PortalNotification, type Session } from "./api";
 import { AppIcon } from "./components/AppIcon";
-import { groupByWorkspace, readJson } from "./lib";
+import { CLIPBOARD_CLEAR_MS, groupByWorkspace, readJson } from "./lib";
 
 // The window is a fixed transparent canvas; only the black shape inside it grows and shrinks.
 // That keeps the animation on the GPU instead of resizing a native window every frame.
-const WINDOW = { width: 760, height: 180 }; // wider than the bar: the flared top corners sit outside it
-const EAR = 12; // radius of those flared corners, as on a MacBook notch (keep in sync with styles.css)
+const WINDOW = { width: 720, height: 330 }; // wider than the panel: its 12px flared top corners sit outside it
 const PILL = { width: 150, height: 12 };
-const BAR_HEIGHT = 150;
+const PANEL = { width: 640, height: 296 }; // the expanded panel
+const TABS = ["apps", "pinned"] as const;
+type Tab = (typeof TABS)[number];
+const ALL = "";
+const NOTICE_MS = 3000;
 const BANNER = { width: 460, height: 84 };
 const BANNER_MS = 7000; // how long a notification stays up unless the pointer is on it
-const ITEM_WIDTH = 68;
 const LEAVE_DELAY_MS = 350;
 const SETTLE_MS = 320; // wait for the closing animation before the window turns click-through
 
@@ -41,6 +44,11 @@ export default function Notch() {
   const [portalOpen, setPortalOpen] = useState(false); // the main launcher window is on screen
   const [queue, setQueue] = useState<PortalNotification[]>([]); // new notifications; the first is on show
   const [unread, setUnread] = useState(0);
+  const [tab, setTab] = useState<Tab>("apps");
+  const [picked, setPicked] = useState(ALL); // workspace chip
+  const [notice, setNotice] = useState("");
+  const noticeTimer = useRef<number>(undefined);
+  const queryClient = useQueryClient();
   const [bannerHover, setBannerHover] = useState(false);
   const lastBanner = useRef<PortalNotification | null>(null); // keeps the text while the banner animates out
   const portalOpenRef = useRef(false);
@@ -62,9 +70,15 @@ export default function Notch() {
   });
   const all = apps.data ?? [];
   const needle = query.trim().toLowerCase();
-  const groups = groupByWorkspace(all.filter((a) => `${a.name} ${a.description} ${a.workspace}`.toLowerCase().includes(needle)));
+  const found = all.filter((a) => `${a.name} ${a.description} ${a.workspace}`.toLowerCase().includes(needle));
+  const workspaces = [...new Map([...all].sort((x, y) => x.workspaceOrder - y.workspaceOrder).map((a) => [a.workspace, a])).keys()];
+  const workspace = workspaces.includes(picked) ? picked : ALL; // a workspace that vanished falls back to All
+  const pinnedCount = all.filter((a) => a.pinned).length;
+  // Pinned tab: one flat grid. Apps tab: workspaces, each split into apps, links and private.
+  const groups = groupByWorkspace(
+    tab === "pinned" ? found.filter((a) => a.pinned) : found.filter((a) => workspace === ALL || a.workspace === workspace),
+  );
   const matches = groups.flatMap((g) => g.sections.flatMap((s) => s.apps)); // display order, for Enter
-  const barWidth = Math.max(340, Math.min(WINDOW.width - 2 * EAR - 16, all.length * ITEM_WIDTH + groupByWorkspace(all).reduce((sum, g) => sum + g.sections.length, 0) * 12 + 150));
 
   const visible = session !== null && enabled;
   useEffect(() => {
@@ -185,6 +199,46 @@ export default function Notch() {
     return () => void stop.then((off) => off());
   }, []);
 
+  const flash = (text: string) => {
+    window.clearTimeout(noticeTimer.current);
+    setNotice(text);
+    noticeTimer.current = window.setTimeout(() => setNotice(""), NOTICE_MS);
+  };
+
+  async function togglePin(target: PortalApp) {
+    if (!session) return;
+    const key = ["notch-apps", session.user.email];
+    const flip = (pinned: boolean) =>
+      queryClient.setQueryData<PortalApp[]>(key, (list) => list?.map((a) => (a.id === target.id ? { ...a, pinned } : a)));
+    flip(!target.pinned); // instant feedback; the server answer is the truth
+    try {
+      flip(await api.togglePin(session, target));
+    } catch (reason) {
+      flip(target.pinned);
+      flash(reason instanceof Error ? reason.message : "Could not pin.");
+    }
+  }
+
+  async function copyCredential(target: PortalApp, field: CredentialField) {
+    if (!session) return;
+    try {
+      const value = await api.revealCredential(session, target, field);
+      await writeText(value);
+      flash(`${target.name} ${field} copied. Cleared in ${CLIPBOARD_CLEAR_MS / 1000}s.`);
+      window.setTimeout(async () => {
+        // Only clear what we put there: leave anything the user copied since.
+        if ((await readText().catch(() => null)) === value) await writeText("").catch(() => {});
+      }, CLIPBOARD_CLEAR_MS);
+    } catch (reason) {
+      flash(reason instanceof Error ? reason.message : "Could not copy.");
+    }
+  }
+
+  async function openLauncher(event?: "open-notifications" | "tray-settings") {
+    await invoke("open_portal");
+    if (event) await emit(event);
+  }
+
   async function launch(app: PortalApp) {
     if (!/^https?:\/\//i.test(app.url)) return;
     await openUrl(app.url).catch(console.error);
@@ -202,8 +256,8 @@ export default function Notch() {
         initial={false}
         animate={{
           y: portalOpen ? -(PILL.height + 6) : 0,
-          width: banner ? BANNER.width : open ? barWidth : PILL.width,
-          height: banner ? BANNER.height : open ? BAR_HEIGHT : PILL.height,
+          width: banner ? BANNER.width : open ? PANEL.width : PILL.width,
+          height: banner ? BANNER.height : open ? PANEL.height : PILL.height,
         }}
         // Coming back waits for the launcher to finish its closing animation; hover growth never waits.
         transition={{ ...shape, y: { ...shape, delay: portalOpen ? 0 : 0.2 } }}
@@ -228,11 +282,37 @@ export default function Notch() {
         {unread > 0 && !open && !banner && <span className="notch-unread" title={`${unread} unread`} />}
         <m.div
           className="notch-content"
-          style={{ width: barWidth, pointerEvents: open && !banner ? "auto" : "none" }}
+          style={{ width: PANEL.width, height: PANEL.height, pointerEvents: open && !banner ? "auto" : "none" }}
           initial={false}
           animate={{ opacity: open && !banner ? 1 : 0, y: open && !banner ? 0 : -8 }}
           transition={{ duration: 0.18, delay: open && !banner ? 0.07 : 0 }}
         >
+          <div className="notch-head">
+            <div className="notch-tabs" role="tablist">
+              {TABS.map((id) => (
+                <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "on" : undefined} onClick={() => setTab(id)}>
+                  {id === "apps" ? <LayoutGrid /> : <Star />}
+                  {id === "apps" ? "Apps" : "Pinned"}
+                  {id === "pinned" && pinnedCount > 0 && <small>{pinnedCount}</small>}
+                </button>
+              ))}
+            </div>
+            <div className="notch-actions">
+              <button className="notch-icon" title="Notifications" aria-label="Notifications" onClick={() => void openLauncher("open-notifications")}>
+                <Bell />
+                {unread > 0 && <i className="notch-badge" />}
+              </button>
+              <button className="notch-icon" title="Settings" aria-label="Settings" onClick={() => void openLauncher("tray-settings")}>
+                <Settings />
+              </button>
+              <button className="notch-icon" title="Open Nuha Portal" aria-label="Open Nuha Portal" onClick={() => void openLauncher()}>
+                <LayoutGrid />
+              </button>
+              <button className="notch-icon" title="Close" aria-label="Close" onClick={collapse}>
+                <X />
+              </button>
+            </div>
+          </div>
           <label className="notch-search">
             <Search />
             <input
@@ -250,39 +330,64 @@ export default function Notch() {
               }}
             />
           </label>
-          <div className="notch-row">
-            <div className="notch-apps">
-              {groups.flatMap((group) =>
-                group.sections.map((sec, index) => {
-                  // The workspace name leads its first section; later ones carry only their kind.
-                  const label = index > 0 ? sec.title : sec.title === "Apps" ? group.workspace : `${group.workspace} · ${sec.title}`;
-                  return (
-                    <div key={`${group.workspace}/${sec.title}`} className="notch-group">
-                      <span className="notch-ws" title={`${group.workspace} · ${sec.title}`}>{label}</span>
-                      <div className="notch-group-apps">
-                        {sec.apps.map((app) => (
-                          <button key={app.id} className="notch-app" title={`${app.name} · ${app.workspace}`} onClick={() => launch(app)}>
+          {tab === "apps" && workspaces.length > 1 && (
+            <div className="notch-chips">
+              {[ALL, ...workspaces].map((name) => (
+                <button key={name || "all"} className={workspace === name ? "on" : undefined} onClick={() => setPicked(name)}>
+                  {name || "All"}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="notch-scroll">
+            {groups.flatMap((group) =>
+              group.sections.map((sec, index) => {
+                // The workspace name leads its first section; later ones carry only their kind.
+                const label = index > 0 ? sec.title : sec.title === "Apps" ? group.workspace : `${group.workspace} · ${sec.title}`;
+                return (
+                  <section key={`${group.workspace}/${sec.title}`} className="notch-section">
+                    <h4 title={`${group.workspace} · ${sec.title}`}>{tab === "pinned" ? group.workspace : label}</h4>
+                    <div className="notch-grid">
+                      {sec.apps.map((app) => (
+                        <div key={app.id} className="notch-tile">
+                          <button className="notch-launch" title={`${app.name} · ${app.workspace}`} onClick={() => void launch(app)}>
                             <span className="tile">
                               <AppIcon name={app.icon} />
                             </span>
-                            <small>{app.name}</small>
+                            <small>
+                              {app.private ? <Lock aria-label="Private" /> : app.type === "link" ? <Link2 aria-label="Link" /> : null}
+                              <span>{app.name}</span>
+                            </small>
                           </button>
-                        ))}
-                      </div>
+                          <span className={app.pinned ? "notch-tools pinned" : "notch-tools"}>
+                            <button title={app.pinned ? "Unpin" : "Pin to top"} aria-label={`Pin ${app.name}`} aria-pressed={app.pinned} onClick={() => void togglePin(app)}>
+                              <Star />
+                            </button>
+                            {app.hasCredentials && (
+                              <>
+                                <button title="Copy username" aria-label={`Copy ${app.name} username`} onClick={() => void copyCredential(app, "username")}>
+                                  <UserIcon />
+                                </button>
+                                <button title="Copy password" aria-label={`Copy ${app.name} password`} onClick={() => void copyCredential(app, "password")}>
+                                  <KeyRound />
+                                </button>
+                              </>
+                            )}
+                          </span>
+                        </div>
+                      ))}
                     </div>
-                  );
-                }),
-              )}
-              {matches.length === 0 && <p className="notch-empty">{all.length ? "No apps match" : "No apps yet"}</p>}
-            </div>
-            <span className="notch-divider" />
-            <button className="notch-app" title="Open Nuha Portal" onClick={() => void invoke("open_portal")}>
-              <span className="tile portal">
-                <LayoutGrid />
-              </span>
-              <small>Portal</small>
-            </button>
+                  </section>
+                );
+              }),
+            )}
+            {matches.length === 0 && (
+              <p className="notch-empty">
+                {all.length === 0 ? "No apps yet" : tab === "pinned" && !needle ? "Pin an app with its star to keep it here" : "No apps match"}
+              </p>
+            )}
           </div>
+          {notice && <p className="notch-notice">{notice}</p>}
         </m.div>
         <m.div
           className="notch-banner"

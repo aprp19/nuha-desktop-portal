@@ -20,7 +20,7 @@ import { useNotificationStream } from "./hooks/useNotificationStream";
 import { useSessionRefresh } from "./hooks/useSessionRefresh";
 import { useTauriEvent } from "./hooks/useTauriEvent";
 import { useUpdater } from "./hooks/useUpdater";
-import { IS_MAC, readJson, SESSION_KEY, toast, writeJson } from "./lib";
+import { CLIPBOARD_CLEAR_MS, IS_MAC, readJson, SESSION_KEY, toast, writeJson } from "./lib";
 import { leave, passThrough, rise, spring, stagger, windowVariants } from "./motion";
 
 // Secondary screens load the first time they are opened.
@@ -30,7 +30,6 @@ const SettingsPanel = lazy(() => import("./components/SettingsPanel"));
 const ERROR_MS = 7000; // how long an error stays before it dismisses itself
 const SPLASH_MIN_MS = 1500;
 const SPLASH_MAX_MS = 6000;
-const CLIPBOARD_CLEAR_MS = 30_000; // how long a copied credential stays on the clipboard
 const win = getCurrentWindow();
 
 type Panel = "notifications" | "settings" | null;

@@ -1,6 +1,6 @@
 [package]
 name = "portal-widget"
-version = "1.1.1"
+version = "1.2.0"
 description = "Team portal launcher widget"
 authors = ["you"]
 edition = "2024"

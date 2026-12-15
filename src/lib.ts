@@ -90,3 +90,5 @@ export function groupByWorkspace(apps: PortalApp[]): WorkspaceGroup[] {
   }
   return groups;
 }
+
+export const CLIPBOARD_CLEAR_MS = 30_000; // how long a copied credential stays on the clipboard

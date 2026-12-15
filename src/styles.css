@@ -173,25 +173,50 @@ input[role="switch"]:checked:active::after { transform: translateX(17px); }
 .notch::before { right: 100%; background: radial-gradient(circle at 0 100%, transparent 12px, #000 12.5px); }
 .notch::after { left: 100%; background: radial-gradient(circle at 100% 100%, transparent 12px, #000 12.5px); }
 .notch-handle { position: absolute; left: 50%; bottom: 3px; width: 36px; height: 3px; margin-left: -18px; border-radius: 2px; background: rgb(255 255 255 / 0.35); }
-.notch-content { position: absolute; top: 0; left: 50%; translate: -50% 0; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 8px; }
-.notch-search { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 17px; background: rgb(255 255 255 / 0.07); color: var(--muted); }
+.notch-content { position: absolute; top: 0; left: 50%; translate: -50% 0; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 12px; }
+.notch-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.notch-tabs { display: flex; gap: 2px; }
+.notch-tabs button { display: flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 14px; border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
+.notch-tabs button svg { width: 14px; height: 14px; }
+.notch-tabs button:hover { background: var(--hover); }
+.notch-tabs button.on { background: rgb(255 255 255 / 0.12); color: #fff; }
+.notch-tabs small { color: var(--muted); }
+.notch-actions { display: flex; gap: 2px; }
+.notch-icon { position: relative; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: var(--muted); }
+.notch-icon:hover { background: var(--hover); color: #fff; }
+.notch-icon svg { width: 15px; height: 15px; }
+.notch-badge { position: absolute; top: 5px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+.notch-search { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 16px; background: rgb(255 255 255 / 0.07); color: var(--muted); }
 .notch-search:focus-within { color: var(--accent); border-color: var(--accent); }
 .notch-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: #fff; font: inherit; }
 .notch-search input::placeholder { color: var(--muted); }
-.notch-row { display: flex; align-items: center; gap: 4px; min-height: 0; }
-.notch-apps { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
-.notch-group { flex: none; display: flex; flex-direction: column; padding: 0 6px; }
-.notch-group + .notch-group { border-left: 1px solid var(--line); }
-.notch-group-apps { display: flex; gap: 2px; }
-.notch-ws { padding: 0 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.5px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
-.notch-empty { align-self: center; padding: 0 10px; color: var(--muted); }
-.notch-app { flex: none; width: 64px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px 4px; border: 0; background: transparent; box-shadow: none; border-radius: 10px; }
-.notch-app:hover { background: var(--hover); }
-.notch-app small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: var(--muted); }
-.notch-app .tile { position: relative; margin: 0; width: 36px; height: 36px; }
-.notch-app .tile.portal { background: var(--accent); color: var(--on-accent); }
-.notch-app .tile .dot { position: absolute; right: -2px; bottom: -2px; margin: 0; width: 8px; height: 8px; border: 2px solid #000; box-sizing: content-box; }
-.notch-divider { align-self: stretch; width: 1px; margin: 6px 6px; background: rgb(255 255 255 / 0.14); }
+.notch-chips { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.notch-chips button { flex: none; white-space: nowrap; padding: 2px 10px; border-radius: 12px; border-color: transparent; background: rgb(255 255 255 / 0.06); box-shadow: none; color: var(--muted); font-size: 11px; }
+.notch-chips button:hover { background: var(--hover); }
+.notch-chips button.on { background: rgb(170 224 83 / 0.18); border-color: rgb(170 224 83 / 0.5); color: #fff; }
+.notch-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.2) transparent; }
+.notch-section + .notch-section { margin-top: 8px; }
+.notch-section h4 { margin: 0 0 4px 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.notch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 2px; }
+.notch-tile { position: relative; }
+.notch-launch { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 4px 5px; border: 0; background: transparent; box-shadow: none; border-radius: 10px; }
+.notch-launch:hover { background: var(--hover); }
+.notch-launch .tile { position: relative; margin: 0; width: 38px; height: 38px; }
+.notch-launch small { max-width: 100%; display: flex; align-items: center; justify-content: center; gap: 3px; font-size: 10.5px; color: var(--muted); }
+.notch-launch small span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notch-launch small svg { flex: none; width: 10px; height: 10px; }
+.notch-tools { position: absolute; top: 2px; right: 2px; display: flex; flex-direction: column; gap: 1px; opacity: 0; transition: opacity 0.12s; }
+.notch-tile:hover .notch-tools, .notch-tools:focus-within { opacity: 1; }
+.notch-tools.pinned > button:first-child { opacity: 1; color: var(--accent); }
+.notch-tools.pinned { opacity: 1; }
+.notch-tools.pinned > button:not(:first-child) { opacity: 0; }
+.notch-tile:hover .notch-tools.pinned > button { opacity: 1; }
+.notch-tools button { width: 20px; height: 20px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgb(0 0 0 / 0.55); box-shadow: none; color: var(--muted); }
+.notch-tools button:hover { color: #fff; background: rgb(255 255 255 / 0.18); }
+.notch-tools button svg { width: 11px; height: 11px; }
+.notch-tools .pinned svg, .notch-tools button[aria-pressed="true"] svg { fill: currentColor; }
+.notch-empty { padding: 18px 10px; text-align: center; color: var(--muted); }
+.notch-notice { position: absolute; left: 50%; bottom: 10px; translate: -50% 0; max-width: calc(100% - 28px); margin: 0; padding: 5px 12px; border-radius: 12px; background: rgb(40 40 44 / 0.96); border: 1px solid var(--line); color: #fff; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 #splash { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
 .splash-mark { position: relative; display: grid; place-items: center; width: 140px; height: 140px; }
@@ -224,8 +249,8 @@ input[role="switch"]:checked:active::after { transform: translateX(17px); }
 .search { background: rgb(255 255 255 / 0.07); backdrop-filter: blur(12px) saturate(150%); }
 
 /* The notch keeps its original solid look: undo the glass tile styling inside it. */
-.notch-app .tile { color: inherit; background: linear-gradient(135deg, rgb(96 205 255 / 0.28), rgb(167 139 250 / 0.28)); border: 0; box-shadow: var(--shine); }
-.notch-app .tile.portal { background: var(--accent); color: var(--on-accent); }
+.notch-launch .tile { color: inherit; background: linear-gradient(135deg, rgb(96 205 255 / 0.28), rgb(167 139 250 / 0.28)); border: 0; box-shadow: var(--shine); }
+.notch-launch .tile.portal { background: var(--accent); color: var(--on-accent); }
 
 .tabs { display: flex; gap: 4px; margin: 0 14px; overflow-x: auto; scrollbar-width: none; }
 .tabs button { flex: none; white-space: nowrap; padding: 4px 14px; border-radius: 14px; border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
