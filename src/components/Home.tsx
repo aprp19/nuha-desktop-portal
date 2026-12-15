@@ -4,17 +4,12 @@ import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useState, type Ref } from "react";
 import type { CredentialField, PortalApp, User } from "../api";
-import { SEARCH_HINT } from "../lib";
+import { groupByWorkspace, SEARCH_HINT } from "../lib";
 import { rise, spring, stagger } from "../motion";
 import { AppIcon } from "./AppIcon";
 import { ScrollArea } from "./ScrollArea";
 
-type Scope = "all" | "global" | "personal";
-const SCOPES: { id: Scope; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "global", label: "Global" },
-  { id: "personal", label: "Mine" },
-];
+const ALL = "";
 
 interface Props {
   user: User;
@@ -28,15 +23,17 @@ interface Props {
 }
 
 export function Home({ user, apps, syncedAt, searchRef, onOpen, onTogglePin, onCopy, onLogout }: Props) {
-  const [scope, setScope] = useState<Scope>("all");
+  const [picked, setWorkspace] = useState(ALL);
   const [query, setQuery] = useState("");
 
   const all = apps.data ?? [];
+  const workspaces = [...new Map([...all].sort((a, b) => a.workspaceOrder - b.workspaceOrder).map((a) => [a.workspace, a])).keys()];
+  const workspace = workspaces.includes(picked) ? picked : ALL; // a workspace that vanished falls back to All
   const needle = query.trim().toLowerCase();
   const matches = all
-    .filter((a) => scope === "all" || a.scope === scope)
-    .filter((a) => `${a.name} ${a.description} ${a.workspace}`.toLowerCase().includes(needle))
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned)); // stable: the server order is kept within each group
+    .filter((a) => workspace === ALL || a.workspace === workspace)
+    .filter((a) => `${a.name} ${a.description} ${a.workspace}`.toLowerCase().includes(needle));
+  const groups = groupByWorkspace(matches);
   const initials = user.name.split(" ").map((part) => part[0]).slice(0, 2).join("");
 
   return (
@@ -61,9 +58,9 @@ export function Home({ user, apps, syncedAt, searchRef, onOpen, onTogglePin, onC
       </m.label>
 
       <m.div className="tabs" role="tablist" variants={rise}>
-        {SCOPES.map(({ id, label }) => (
-          <button key={id} role="tab" aria-selected={scope === id} className={scope === id ? "on" : undefined} onClick={() => setScope(id)}>
-            {label}
+        {[ALL, ...workspaces].map((name) => (
+          <button key={name || "all"} role="tab" aria-selected={workspace === name} className={workspace === name ? "on" : undefined} onClick={() => setWorkspace(name)}>
+            {name || "All"}
           </button>
         ))}
       </m.div>
@@ -71,10 +68,15 @@ export function Home({ user, apps, syncedAt, searchRef, onOpen, onTogglePin, onC
       <m.div className="scroll" variants={rise}>
         <ScrollArea>
         <div className="scroll-pad">
-        <h2>My Applications</h2>
-        <m.div id="apps" variants={stagger(0.035)}>
+        {groups.map((group) => (
+        <section key={group.workspace} className="workspace">
+        <h2>{group.workspace}</h2>
+        {group.sections.map((sec) => (
+        <div key={sec.title} className="kind">
+        <h3>{sec.title}</h3>
+        <m.div className="apps" variants={stagger(0.035)}>
           <AnimatePresence mode="popLayout">
-          {matches.map((app) => (
+          {sec.apps.map((app) => (
             <m.div
               className="card"
               key={app.id}
@@ -119,6 +121,10 @@ export function Home({ user, apps, syncedAt, searchRef, onOpen, onTogglePin, onC
           ))}
           </AnimatePresence>
         </m.div>
+        </div>
+        ))}
+        </section>
+        ))}
         {all.length > 0 && matches.length === 0 && (
           <p className="muted">No applications here yet.</p>
         )}

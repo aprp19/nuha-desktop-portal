@@ -130,6 +130,7 @@ interface Workspace {
   uid: string;
   name: string;
   type: "personal" | "division";
+  order?: number;
 }
 
 interface NotificationItem {
@@ -166,6 +167,7 @@ interface VaultItem {
   category?: string;
   icon?: string;
   description?: string;
+  visibility?: string; // "all_users" or a restricted value
   has_credentials?: boolean;
   is_pinned?: boolean;
 }
@@ -259,17 +261,19 @@ export const gatewayApi: PortalApi = {
       authed<{ list: Workspace[] }>("/api/portal/workspaces"),
       allItems(),
     ]);
-    const kind = new Map(workspaces.list.map((w) => [w.uid, w.type]));
+    const byUid = new Map(workspaces.list.map((w) => [w.uid, w]));
     return items.map<PortalApp>((item) => ({
       id: item.uid,
       name: item.title,
       description: item.description || item.category || "",
       url: normalizeUrl(item.url),
       icon: item.icon ?? "",
-      scope: kind.get(item.workspace_uid) === "personal" ? "personal" : "global",
+      scope: byUid.get(item.workspace_uid)?.type === "personal" ? "personal" : "global",
       workspace: item.workspace_name,
+      workspaceOrder: byUid.get(item.workspace_uid)?.order ?? 0,
       category: item.category ?? "",
       type: item.item_type,
+      private: !!item.visibility && item.visibility !== "all_users",
       hasCredentials: item.has_credentials ?? false,
       pinned: item.is_pinned ?? false,
     }));

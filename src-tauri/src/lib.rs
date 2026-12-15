@@ -336,6 +336,18 @@ pub fn run() {
                 registered: AtomicBool::new(registered),
             });
 
+            // The Run entry stores an exe path, and "enabled" only means an entry exists. Rewrite it
+            // so a moved or reinstalled app (or an entry left by a dev build) cannot point elsewhere.
+            // Skipped in dev builds so they never claim the entry for the debug binary.
+            if !cfg!(debug_assertions) {
+                let manager = app.autolaunch();
+                if manager.is_enabled().unwrap_or(false) {
+                    if let Err(error) = manager.enable() {
+                        eprintln!("autostart: could not refresh the startup entry: {error}");
+                    }
+                }
+            }
+
             let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
             let autostart = CheckMenuItem::with_id(
                 app,

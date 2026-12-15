@@ -12,7 +12,8 @@ const app = (
 ): PortalApp => ({
   id, name, description, url, icon, scope,
   workspace: scope === "global" ? "Company" : "My apps",
-  category: "", type: "link", hasCredentials: false, pinned: false,
+  workspaceOrder: scope === "global" ? 0 : 1,
+  category: "", type: "link", private: false, hasCredentials: false, pinned: false,
   ...extra,
 });
 

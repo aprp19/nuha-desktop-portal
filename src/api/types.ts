@@ -33,8 +33,10 @@ export interface PortalApp {
   icon: string; // a key from src/components/AppIcon.tsx; unknown keys get a generic icon
   scope: "global" | "personal"; // global: shared division workspace; personal: the user's own
   workspace: string; // name of the workspace that holds it
+  workspaceOrder: number; // position of that workspace in the portal
   category: string;
   type: "app" | "link"; // an app may carry saved credentials
+  private: boolean; // restricted to chosen people instead of every user
   hasCredentials: boolean;
   pinned: boolean;
 }

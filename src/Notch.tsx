@@ -7,13 +7,13 @@ import * as m from "motion/react-m";
 import { useEffect, useRef, useState } from "react";
 import { api, type PortalApp, type PortalNotification, type Session } from "./api";
 import { AppIcon } from "./components/AppIcon";
-import { readJson } from "./lib";
+import { groupByWorkspace, readJson } from "./lib";
 
 // The window is a fixed transparent canvas; only the black shape inside it grows and shrinks.
 // That keeps the animation on the GPU instead of resizing a native window every frame.
 const WINDOW = { width: 720, height: 180 };
 const PILL = { width: 150, height: 12 };
-const BAR_HEIGHT = 142;
+const BAR_HEIGHT = 150;
 const BANNER = { width: 460, height: 84 };
 const BANNER_MS = 7000; // how long a notification stays up unless the pointer is on it
 const ITEM_WIDTH = 68;
@@ -59,10 +59,11 @@ export default function Notch() {
     refetchInterval: 60_000,
     refetchIntervalInBackground: true,
   });
-  const all = [...(apps.data ?? [])].sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  const all = apps.data ?? [];
   const needle = query.trim().toLowerCase();
-  const matches = all.filter((a) => `${a.name} ${a.description} ${a.workspace}`.toLowerCase().includes(needle));
-  const barWidth = Math.max(340, Math.min(WINDOW.width - 20, all.length * ITEM_WIDTH + 150));
+  const groups = groupByWorkspace(all.filter((a) => `${a.name} ${a.description} ${a.workspace}`.toLowerCase().includes(needle)));
+  const matches = groups.flatMap((g) => g.sections.flatMap((s) => s.apps)); // display order, for Enter
+  const barWidth = Math.max(340, Math.min(WINDOW.width - 20, all.length * ITEM_WIDTH + groupByWorkspace(all).reduce((sum, g) => sum + g.sections.length, 0) * 12 + 150));
 
   const visible = session !== null && enabled;
   useEffect(() => {
@@ -246,14 +247,27 @@ export default function Notch() {
           </label>
           <div className="notch-row">
             <div className="notch-apps">
-              {matches.map((app) => (
-                <button key={app.id} className="notch-app" title={`${app.name} · ${app.workspace}`} onClick={() => launch(app)}>
-                  <span className="tile">
-                    <AppIcon name={app.icon} />
-                  </span>
-                  <small>{app.name}</small>
-                </button>
-              ))}
+              {groups.flatMap((group) =>
+                group.sections.map((sec, index) => {
+                  // The workspace name leads its first section; later ones carry only their kind.
+                  const label = index > 0 ? sec.title : sec.title === "Apps" ? group.workspace : `${group.workspace} · ${sec.title}`;
+                  return (
+                    <div key={`${group.workspace}/${sec.title}`} className="notch-group">
+                      <span className="notch-ws" title={`${group.workspace} · ${sec.title}`}>{label}</span>
+                      <div className="notch-group-apps">
+                        {sec.apps.map((app) => (
+                          <button key={app.id} className="notch-app" title={`${app.name} · ${app.workspace}`} onClick={() => launch(app)}>
+                            <span className="tile">
+                              <AppIcon name={app.icon} />
+                            </span>
+                            <small>{app.name}</small>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                }),
+              )}
               {matches.length === 0 && <p className="notch-empty">{all.length ? "No apps match" : "No apps yet"}</p>}
             </div>
             <span className="notch-divider" />

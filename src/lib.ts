@@ -1,3 +1,4 @@
+import type { PortalApp } from "./api";
 import {
   isPermissionGranted,
   requestPermission,
@@ -58,4 +59,34 @@ export function acceleratorFrom(event: KeyboardEvent): string | null {
   const modifiers = [event.ctrlKey && "Ctrl", event.altKey && "Alt", event.shiftKey && "Shift", event.metaKey && "Super"].filter(Boolean);
   if (modifiers.length === 0) return null;
   return [...modifiers, key].join("+");
+}
+
+const SECTIONS = ["Apps", "Links", "Private"];
+/** Private items get their own section, whatever their type. */
+const section = (app: PortalApp) => (app.private ? 2 : app.type === "link" ? 1 : 0);
+
+export interface WorkspaceGroup {
+  workspace: string;
+  sections: { title: string; apps: PortalApp[] }[];
+}
+
+/** Workspaces in portal order; within one: apps, links, then private; pinned first in each. */
+export function groupByWorkspace(apps: PortalApp[]): WorkspaceGroup[] {
+  const sorted = [...apps].sort(
+    (a, b) =>
+      a.workspaceOrder - b.workspaceOrder ||
+      a.workspace.localeCompare(b.workspace) ||
+      section(a) - section(b) ||
+      Number(b.pinned) - Number(a.pinned),
+  );
+  const groups: WorkspaceGroup[] = [];
+  for (const app of sorted) {
+    let group = groups[groups.length - 1];
+    if (group?.workspace !== app.workspace) groups.push((group = { workspace: app.workspace, sections: [] }));
+    const title = SECTIONS[section(app)];
+    let current = group.sections[group.sections.length - 1];
+    if (current?.title !== title) group.sections.push((current = { title, apps: [] }));
+    current.apps.push(app);
+  }
+  return groups;
 }

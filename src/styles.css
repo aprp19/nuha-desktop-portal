@@ -77,7 +77,7 @@ kbd { font: 10px "Segoe UI", sans-serif; color: var(--muted); border: 1px solid 
 
 main > .scroll { flex: 1; min-height: 0; margin: 0; }
 main > .scroll .scroll-pad { padding: 0 14px 2px; }
-#apps { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.apps { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .card { position: relative; display: grid; min-width: 0; }
 .card .launch { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; min-width: 0; padding: 12px; border-radius: 8px; }
 .tile { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 6px; border-radius: 9px; color: #e9f9c4; background: linear-gradient(135deg, rgb(170 224 83 / 0.42), rgb(20 150 135 / 0.32)); border: 1px solid rgb(170 224 83 / 0.38); box-shadow: var(--shine), 0 4px 14px rgb(170 224 83 / 0.16); }
@@ -174,6 +174,10 @@ input[role="switch"]:checked:active::after { transform: translateX(17px); }
 .notch-search input::placeholder { color: var(--muted); }
 .notch-row { display: flex; align-items: center; gap: 4px; min-height: 0; }
 .notch-apps { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.notch-group { flex: none; display: flex; flex-direction: column; padding: 0 6px; }
+.notch-group + .notch-group { border-left: 1px solid var(--line); }
+.notch-group-apps { display: flex; gap: 2px; }
+.notch-ws { padding: 0 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.5px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .notch-empty { align-self: center; padding: 0 10px; color: var(--muted); }
 .notch-app { flex: none; width: 64px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px 4px; border: 0; background: transparent; box-shadow: none; border-radius: 10px; }
 .notch-app:hover { background: var(--hover); }
@@ -217,8 +221,8 @@ input[role="switch"]:checked:active::after { transform: translateX(17px); }
 .notch-app .tile { color: inherit; background: linear-gradient(135deg, rgb(96 205 255 / 0.28), rgb(167 139 250 / 0.28)); border: 0; box-shadow: var(--shine); }
 .notch-app .tile.portal { background: var(--accent); color: var(--on-accent); }
 
-.tabs { display: flex; gap: 4px; margin: 0 14px; }
-.tabs button { padding: 4px 14px; border-radius: 14px; border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
+.tabs { display: flex; gap: 4px; margin: 0 14px; overflow-x: auto; scrollbar-width: none; }
+.tabs button { flex: none; white-space: nowrap; padding: 4px 14px; border-radius: 14px; border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
 .tabs button:hover { background: var(--hover); }
 .tabs button.on { background: rgb(170 224 83 / 0.18); border-color: rgb(170 224 83 / 0.5); color: #fff; }
 .card .creds { position: absolute; right: 4px; bottom: 4px; display: flex; opacity: 0; transition: opacity 0.15s ease; }
@@ -290,3 +294,6 @@ html.mac { --card: rgb(255 255 255 / 0.08); }
 .segmented button { border: 0; border-radius: 0; min-width: 56px; background: transparent; box-shadow: none; }
 .segmented button + button { border-left: 1px solid var(--line); }
 .segmented button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.kind > h3 { display: flex; align-items: center; gap: 6px; margin: 2px 0 6px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.kind + .kind { margin-top: 10px; }
+.workspace + .workspace { margin-top: 14px; }
