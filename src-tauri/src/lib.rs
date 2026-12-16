@@ -1,3 +1,5 @@
+mod displays;
+
 use std::{
     path::PathBuf,
     sync::{
@@ -9,7 +11,7 @@ use std::{
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent, Wry,
+    AppHandle, Emitter, Manager, State, WindowEvent, Wry,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
@@ -91,12 +93,14 @@ fn portal_showing(app: &AppHandle) -> bool {
 /// True while the notch is collapsed and click-through; a watcher then wakes it on hover.
 struct NotchAsleep(AtomicBool);
 
-const NOTCH_HOT_W: f64 = 170.0; // logical size of the area that wakes the collapsed notch
-const NOTCH_HOT_H: f64 = 16.0;
+/// Logical width and height of the area that wakes the collapsed notch.
+struct NotchHot(Mutex<(f64, f64)>);
+
+const NOTCH_HOT: (f64, f64) = (170.0, 16.0);
 
 /// A transparent window cannot receive hover while click-through, so the pointer is watched here.
 fn watch_notch(app: AppHandle) {
-    std::thread::spawn(move || loop {
+    std::thread::spawn(move || for tick in 0u64.. {
         std::thread::sleep(Duration::from_millis(40));
         if !app.state::<NotchAsleep>().0.load(Ordering::Relaxed) {
             continue;
@@ -106,19 +110,29 @@ fn watch_notch(app: AppHandle) {
         if !window.is_visible().unwrap_or(false) || portal_showing(&app) {
             continue;
         }
-        let (Ok(pos), Ok(size), Ok(cursor)) =
-            (window.outer_position(), window.outer_size(), app.cursor_position())
+        // The bar follows the pointer to whichever display it is on; a few checks a second is plenty.
+        if tick % 6 == 0 {
+            if let Some(display) = displays::under_cursor(&app) {
+                if *app.state::<NotchDisplay>().0.lock().unwrap() != Some(display) {
+                    match place_notch(&app, &window, display) {
+                        Ok(inset) => {
+                            let _ = app.emit_to("notch", "notch-inset", inset);
+                        }
+                        Err(error) => eprintln!("notch: could not move to the other display: {error}"),
+                    }
+                    continue;
+                }
+            }
+        }
+        let Some(display) = *app.state::<NotchDisplay>().0.lock().unwrap() else { continue };
+        let (Some(frame), Some(cursor)) = (displays::window_rect(&window), displays::cursor(&app))
         else {
             continue;
         };
-        let scale = window.scale_factor().unwrap_or(1.0);
-        let (hot_w, hot_h) = (NOTCH_HOT_W * scale, NOTCH_HOT_H * scale);
-        let left = pos.x as f64 + (size.width as f64 - hot_w) / 2.0;
-        if cursor.x >= left
-            && cursor.x <= left + hot_w
-            && cursor.y >= pos.y as f64
-            && cursor.y <= pos.y as f64 + hot_h
-        {
+        let (w, h) = *app.state::<NotchHot>().0.lock().unwrap();
+        let (hot_w, hot_h) = (w * display.unit, h * display.unit);
+        let hot = displays::Rect { x: frame.x + (frame.w - hot_w) / 2.0, y: frame.y, w: hot_w, h: hot_h };
+        if hot.contains(cursor.0, cursor.1) {
             app.state::<NotchAsleep>().0.store(false, Ordering::Relaxed);
             let _ = window.set_ignore_cursor_events(false);
             let _ = app.emit_to("notch", "notch-hover", ());
@@ -126,8 +140,23 @@ fn watch_notch(app: AppHandle) {
     });
 }
 
+/// The display to move the launcher to: the pointer's, unless the launcher is already on it.
+fn display_to_move_to(app: &AppHandle, window: &tauri::WebviewWindow) -> Option<displays::Display> {
+    let target = displays::under_cursor(app)?;
+    let frame = displays::window_rect(window)?;
+    let here = target.bounds.contains(frame.x + frame.w / 2.0, frame.y + frame.h / 2.0);
+    (!here).then_some(target)
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        if let Some(display) = display_to_move_to(app, &window) {
+            if let (Ok(size), Ok(scale)) = (window.outer_size(), window.scale_factor()) {
+                let size = size.to_logical::<f64>(scale);
+                let (x, y) = displays::centred(display.work, size.width * display.unit, size.height * display.unit);
+                let _ = displays::move_to(&window, x, y);
+            }
+        }
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -140,7 +169,7 @@ fn toggle_main(app: &AppHandle) {
         return;
     };
     let in_front = window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false);
-    if in_front {
+    if in_front && display_to_move_to(app, &window).is_none() {
         // The page plays the closing animation, then hides the window.
         let _ = app.emit("launcher-hide", ());
     } else {
@@ -210,33 +239,81 @@ fn pause_shortcut(app: AppHandle, state: State<ShortcutCfg>, paused: bool) {
     }
 }
 
+/// The display the bar was last placed on.
+struct NotchDisplay(Mutex<Option<displays::Display>>);
+
+const NOTCH_WINDOW: (f64, f64) = (720.0, 330.0); // replaced by the page's own size in set_notch
+struct NotchSize(Mutex<(f64, f64)>);
+
+/// Puts the bar at the top centre of `display`. Returns how many logical pixels at the top of the
+/// bar a MacBook's camera housing may cover (0 elsewhere).
+fn place_notch(app: &AppHandle, window: &tauri::WebviewWindow, display: displays::Display) -> tauri::Result<f64> {
+    let (width, height) = *app.state::<NotchSize>().0.lock().unwrap();
+    let x = display.bounds.x + ((display.bounds.w - width * display.unit) / 2.0).round();
+    // Moved first, so the size is applied at the new display's scale, then again for the new size.
+    displays::move_to(window, x, display.bounds.y)?;
+    window.set_size(tauri::LogicalSize::new(width, height))?;
+    displays::move_to(window, x, display.bounds.y)?;
+    *app.state::<NotchDisplay>().0.lock().unwrap() = Some(display);
+    // Displays with a camera housing have a taller menu bar (32pt or more, against about 24).
+    let menu_bar = display.work.y - display.bounds.y;
+    Ok(if cfg!(target_os = "macos") && menu_bar >= 32.0 { menu_bar } else { 0.0 })
+}
+
 /// Shows, hides or resizes the top-centre "notch" bar. Sizes are logical pixels; the bar stays
-/// glued to the top edge, centred on the primary monitor.
+/// glued to the top edge, centred on the display the pointer is on. Returns how many logical pixels at the
+/// top of the bar a MacBook's camera housing may cover (0 elsewhere).
 #[tauri::command]
-fn set_notch(app: AppHandle, visible: bool, width: f64, height: f64) -> Result<(), String> {
+fn set_notch(app: AppHandle, visible: bool, width: f64, height: f64) -> Result<f64, String> {
     let window = app.get_webview_window("notch").ok_or("notch window missing")?;
     if !visible {
-        return window.hide().map_err(|e| e.to_string());
+        return window.hide().map(|_| 0.0).map_err(|e| e.to_string());
     }
-    let monitor = window
-        .primary_monitor()
-        .map_err(|e| e.to_string())?
+    *app.state::<NotchSize>().0.lock().unwrap() = (width, height);
+    let display = displays::under_cursor(&app)
+        .or_else(|| displays::all(&app).into_iter().next())
         .ok_or("no monitor")?;
-    let scale = monitor.scale_factor();
-    let (area, wide) = (monitor.position(), monitor.size().width as f64);
-    // On macOS the bar sits under the menu bar instead of on top of it.
-    let top = if cfg!(target_os = "macos") { monitor.work_area().position.y } else { area.y };
-    window
-        .set_size(tauri::LogicalSize::new(width, height))
-        .map_err(|e| e.to_string())?;
-    let x = area.x + ((wide - width * scale) / 2.0).round() as i32;
-    window
-        .set_position(PhysicalPosition::new(x, top))
-        .map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    raise_above_menu_bar(&window);
+    let inset = place_notch(&app, &window, display).map_err(|e| e.to_string())?;
     if !window.is_visible().unwrap_or(false) {
         window.show().map_err(|e| e.to_string())?;
     }
-    Ok(())
+    Ok(inset)
+}
+
+/// "Always on top" is still below the macOS menu bar, so the bar needs a higher window level.
+#[cfg(target_os = "macos")]
+fn raise_above_menu_bar(window: &tauri::WebviewWindow) {
+    const STATUS_WINDOW_LEVEL: isize = 25; // NSStatusWindowLevel; the menu bar is at 24
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Ok(ns_window) = target.ns_window() {
+            let ns_window = ns_window.cast::<objc2::runtime::AnyObject>();
+            // SAFETY: Tauri returns this window's live NSWindow, and this runs on the main thread.
+            let _: () = unsafe { objc2::msg_send![ns_window, setLevel: STATUS_WINDOW_LEVEL] };
+        }
+    });
+}
+
+/// Lets the window appear over another app's full-screen Space. "Visible on all workspaces" only
+/// covers ordinary desktops.
+#[cfg(target_os = "macos")]
+fn show_over_fullscreen_apps(window: &tauri::WebviewWindow) {
+    const CAN_JOIN_ALL_SPACES: usize = 1 << 0;
+    const FULL_SCREEN_AUXILIARY: usize = 1 << 8;
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Ok(ns_window) = target.ns_window() {
+            let ns_window = ns_window.cast::<objc2::runtime::AnyObject>();
+            // SAFETY: Tauri returns this window's live NSWindow, and this runs on the main thread.
+            unsafe {
+                let current: usize = objc2::msg_send![ns_window, collectionBehavior];
+                let wanted = current | CAN_JOIN_ALL_SPACES | FULL_SCREEN_AUXILIARY;
+                let _: () = objc2::msg_send![ns_window, setCollectionBehavior: wanted];
+            }
+        }
+    });
 }
 
 /// Collapsed: let clicks pass through the transparent window. Open: capture them.
@@ -246,6 +323,12 @@ fn set_notch_asleep(app: AppHandle, state: State<NotchAsleep>, asleep: bool) {
     if let Some(window) = app.get_webview_window("notch") {
         let _ = window.set_ignore_cursor_events(asleep);
     }
+}
+
+/// The collapsed notch grows when it shows something beside the camera; all of it must wake it.
+#[tauri::command]
+fn set_notch_hot(state: State<NotchHot>, width: f64, height: f64) {
+    *state.0.lock().unwrap() = (width.max(NOTCH_HOT.0), height.max(NOTCH_HOT.1));
 }
 
 #[tauri::command]
@@ -299,6 +382,7 @@ pub fn run() {
             updates_configured,
             set_notch,
             set_notch_asleep,
+            set_notch_hot,
             open_portal,
             portal_open
         ])
@@ -306,6 +390,10 @@ pub fn run() {
             // A tray widget: no Dock icon or menu bar of its own on macOS.
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            #[cfg(target_os = "macos")]
+            for window in app.webview_windows().values() {
+                show_over_fullscreen_apps(window);
+            }
 
             // The page is translucent; the blur behind it is native: acrylic on Windows, a dark
             // vibrancy with rounded corners on macOS (which has no acrylic).
@@ -326,6 +414,9 @@ pub fn run() {
             }
             app.manage(UpdatesOn(updates));
             app.manage(NotchAsleep(AtomicBool::new(false)));
+            app.manage(NotchHot(Mutex::new(NOTCH_HOT)));
+            app.manage(NotchDisplay(Mutex::new(None)));
+            app.manage(NotchSize(Mutex::new(NOTCH_WINDOW)));
             watch_notch(app.handle().clone());
 
             // Another program may own the shortcut; the tray still works then.

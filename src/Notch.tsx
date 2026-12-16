@@ -14,6 +14,7 @@ import { CLIPBOARD_CLEAR_MS, groupByWorkspace, readJson } from "./lib";
 // That keeps the animation on the GPU instead of resizing a native window every frame.
 const WINDOW = { width: 720, height: 330 }; // wider than the panel: its 12px flared top corners sit outside it
 const PILL = { width: 150, height: 12 };
+const EAR = 24; // how far the closed notch peeks out on each side of a MacBook's camera housing
 const PANEL = { width: 640, height: 296 }; // the expanded panel
 const TABS = ["apps", "pinned"] as const;
 type Tab = (typeof TABS)[number];
@@ -47,6 +48,7 @@ export default function Notch() {
   const [tab, setTab] = useState<Tab>("apps");
   const [picked, setPicked] = useState(ALL); // workspace chip
   const [notice, setNotice] = useState("");
+  const [inset, setInset] = useState(0); // height a MacBook's camera housing covers at the top
   const noticeTimer = useRef<number>(undefined);
   const queryClient = useQueryClient();
   const [bannerHover, setBannerHover] = useState(false);
@@ -80,13 +82,22 @@ export default function Notch() {
   );
   const matches = groups.flatMap((g) => g.sections.flatMap((s) => s.apps)); // display order, for Enter
 
+  // The housing hides the normal pill, so with something unread the pill grows past it. The housing
+  // is about six times as wide as the menu bar is tall, at any display scaling.
+  const peek = inset > 0 && unread > 0;
+  const housing = inset * 6;
+  const pill = peek ? { width: housing + 2 * EAR, height: inset } : PILL;
+  useEffect(() => {
+    void invoke("set_notch_hot", { width: pill.width + 20, height: pill.height + 4 });
+  }, [pill.width, pill.height]);
+
   const visible = session !== null && enabled;
   useEffect(() => {
     window.clearTimeout(timer.current);
     window.clearTimeout(settle.current);
     setOpen(false);
     setQuery("");
-    void invoke("set_notch", { visible, ...WINDOW });
+    invoke<number>("set_notch", { visible, ...WINDOW }).then(setInset, console.error);
     void invoke("set_notch_asleep", { asleep: true });
   }, [visible]);
 
@@ -118,6 +129,7 @@ export default function Notch() {
         setQueue((current) => [...event.payload, ...current.filter((n) => !event.payload.some((p) => p.id === n.id))]);
       }),
       listen<number>("unread-count", (event) => setUnread(event.payload)),
+      listen<number>("notch-inset", (event) => setInset(event.payload)), // moved to another display
     ];
     void emit("notch-ready");
     return () => stops.forEach((stop) => void stop.then((off) => off()));
@@ -255,9 +267,10 @@ export default function Notch() {
         style={{ pointerEvents: portalOpen ? "none" : "auto" }}
         initial={false}
         animate={{
-          y: portalOpen ? -(PILL.height + 6) : 0,
-          width: banner ? BANNER.width : open ? PANEL.width : PILL.width,
-          height: banner ? BANNER.height : open ? PANEL.height : PILL.height,
+          y: portalOpen ? -(pill.height + 6) : 0,
+          width: banner ? BANNER.width : open ? PANEL.width : pill.width,
+          height: banner ? BANNER.height + inset : open ? PANEL.height : pill.height,
+          "--flare": open || banner ? "12px" : "6px",
         }}
         // Coming back waits for the launcher to finish its closing animation; hover growth never waits.
         transition={{ ...shape, y: { ...shape, delay: portalOpen ? 0 : 0.2 } }}
@@ -275,11 +288,15 @@ export default function Notch() {
         <m.div
           className="notch-body"
           initial={false}
-          animate={{ borderBottomLeftRadius: open || banner ? 26 : 10, borderBottomRightRadius: open || banner ? 26 : 10 }}
+          animate={{ borderBottomLeftRadius: open || banner ? 26 : 6, borderBottomRightRadius: open || banner ? 26 : 6 }}
           transition={shape}
         >
         <m.div className="notch-handle" initial={false} animate={{ opacity: open || banner ? 0 : 1 }} transition={{ duration: 0.12 }} />
-        {unread > 0 && !open && !banner && <span className="notch-unread" title={`${unread} unread`} />}
+        {unread > 0 && !open && !banner && <span
+            className="notch-unread"
+            title={`${unread} unread`}
+            style={peek ? { left: `calc(50% + ${housing / 2 + EAR / 2 - 3}px)`, bottom: inset / 2 - 3 } : undefined}
+          />}
         <m.div
           className="notch-content"
           style={{ width: PANEL.width, height: PANEL.height, pointerEvents: open && !banner ? "auto" : "none" }}
@@ -391,7 +408,7 @@ export default function Notch() {
         </m.div>
         <m.div
           className="notch-banner"
-          style={{ width: BANNER.width, pointerEvents: banner ? "auto" : "none" }}
+          style={{ width: BANNER.width, paddingTop: 14 + inset, pointerEvents: banner ? "auto" : "none" }}
           initial={false}
           animate={{ opacity: banner ? 1 : 0, y: banner ? 0 : -8 }}
           transition={{ duration: 0.18, delay: banner ? 0.07 : 0 }}
